@@ -385,7 +385,7 @@ O sistema deve oferecer: Dados tabulares heterogêneos com nomes de variáveis/l
   - CA3: groupsummary por categoria
   - CA4: T.Var acesso por nome
 
-### RF-025 — Dicionários e mapas (origem: F025, status PLANEJADA)
+### RF-025 — Dicionários e mapas (origem: F025, status EM DESENVOLVIMENTO)
 
 O sistema deve oferecer: Containers chave-valor tipados (dictionary) e mapas legados (containers.Map).
 

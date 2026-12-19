@@ -654,7 +654,7 @@ Catálogo funcional em **sala limpa**. Comportamentos descrevem necessidades e r
 | 17. Restrições técnicas | — |
 | 18. Restrições jurídicas | Sem restrição jurídica específica identificada além das gerais (marca e independência de implementação). |
 
-*Status:* **PLANEJADA**
+*Status:* **EM DESENVOLVIMENTO**
 
 ### F026 — Valores ausentes padronizados
 

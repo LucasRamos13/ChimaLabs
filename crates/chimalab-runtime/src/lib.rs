@@ -10,6 +10,7 @@ mod algebra;
 pub mod avaliador;
 mod concat;
 mod conteineres;
+mod dicionario;
 mod embutidas;
 mod error;
 mod especiais;
@@ -23,6 +24,7 @@ mod value;
 
 pub use avaliador::{ErroExec, Interpretador, Obj, Registro, Resultado, Saida};
 pub use concat::{concat, horzcat, vertcat};
+pub use dicionario::Dicionario;
 pub use embutidas::todas as embutidas;
 pub use error::RuntimeError;
 pub use index::{Index, end_index, subsasgn, subsdelete, subsref};

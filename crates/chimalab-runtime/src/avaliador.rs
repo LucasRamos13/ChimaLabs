@@ -18,6 +18,7 @@ use chimalab_lang::sintaxe::{
     Arg, BinOp as Op, Expr, FSeg, Node, Param, Stmt, StmtKind, SyntaxError, UnOp, parse_program,
 };
 
+use crate::dicionario::{Chave, Dicionario};
 use crate::exibicao;
 use crate::{
     BinOp, CmpOp, Index, LogicOp, RuntimeError, Value, Warning, colon, colon_elemento, colon_n, compare,
@@ -77,6 +78,8 @@ pub enum Obj {
     Lista(NdArray<Obj>),
     /// Registro (DT-41): campos nomeados na ordem de criação.
     Registro(Registro),
+    /// Dicionário (DT-41, F025): chave → valor na ordem de inserção.
+    Dict(Dicionario),
 }
 
 /// Registro (DT-41): campos nomeados, na ordem de criação.
@@ -127,6 +130,7 @@ impl Obj {
             Obj::Array(_) => "um array",
             Obj::Lista(_) => "uma lista",
             Obj::Registro(_) => "um registro",
+            Obj::Dict(_) => "um dicionário",
             _ => "uma função",
         }
     }
@@ -159,7 +163,15 @@ pub(crate) fn nao_e_array(o: &Obj, contexto: &str, n: &Node) -> ErroExec {
     } else {
         erro_em(
             "chimalab:execucao:esperavaArray",
-            format!("{contexto}: esperava um array, veio {}", o.tipo()),
+            format!(
+                "{contexto}: esperava um array, veio {}{}",
+                o.tipo(),
+                if matches!(o, Obj::Dict(_)) {
+                    " (use keys(d) ou values(d))"
+                } else {
+                    ""
+                }
+            ),
             n,
         )
     }
@@ -169,6 +181,8 @@ pub(crate) fn nao_e_array(o: &Obj, contexto: &str, n: &Node) -> ErroExec {
 enum Passo {
     Indice(Vec<Index>, bool),
     Campo(String),
+    /// Chave de dicionário (normalizada e como foi escrita).
+    Chave(Chave, Obj),
 }
 
 /// O que a execução produz para o console.
@@ -545,7 +559,10 @@ impl Interpretador {
             StmtKind::Expr(e) => {
                 // Um nome de variável sozinho mostra a variável sem mexer em `ans`.
                 if let Expr::Ident(n) = &e.expr
-                    && matches!(self.le(n), Some(Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_)))
+                    && matches!(
+                        self.le(n),
+                        Some(Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_))
+                    )
                 {
                     if s.show {
                         self.mostra(n);
@@ -812,6 +829,11 @@ impl Interpretador {
                 Expr::Index(_, args) => {
                     let (registro, dims) = match self.le(nome).and_then(|o| navega(o, &passos)) {
                         Some(Obj::Registro(_)) => (true, Vec::new()),
+                        Some(Obj::Dict(_)) => {
+                            let k = self.chave_de(args, s)?;
+                            passos.push(k);
+                            continue;
+                        }
                         Some(Obj::Lista(l)) => (false, l.dims().to_vec()),
                         Some(Obj::Array(a)) => (false, a.dims().to_vec()),
                         _ => (false, vec![0, 0]),
@@ -1196,6 +1218,18 @@ impl Interpretador {
             };
             return subsref(v, &idx).map(Obj::Array).map_err(|e| de_runtime(e, n));
         }
+        // Dicionário numa variável: sem copiar.
+        if let Expr::Ident(nome) = &base.expr
+            && let Some(Obj::Dict(_)) = self.le(nome)
+        {
+            let Passo::Chave(k, _) = self.chave_de(args, n)? else {
+                unreachable!("chave_de dá uma chave")
+            };
+            let Some(Obj::Dict(d)) = self.le(nome) else {
+                unreachable!("a chave não altera o quadro atual")
+            };
+            return valor_de(d, &k, n);
+        }
         // Lista numa variável: também sem copiar a lista inteira.
         if let Expr::Ident(nome) = &base.expr
             && let Some(Obj::Lista(l)) = self.le(nome)
@@ -1221,12 +1255,32 @@ impl Interpretador {
                 let nome = self.nome_de_campo(args, n)?;
                 campo_de(&r, &nome, n)
             }
+            Obj::Dict(d) => {
+                let Passo::Chave(k, _) = self.chave_de(args, n)? else {
+                    unreachable!("chave_de dá uma chave")
+                };
+                valor_de(&d, &k, n)
+            }
             _ => Err(erro_em(
                 "chimalab:execucao:indexarFuncao",
                 "funções se chamam com parênteses: f(x)",
                 n,
             )),
         }
+    }
+
+    /// A chave de `d[k]` (um subscrito só: texto, número ou lógico).
+    fn chave_de(&mut self, args: &[Node], n: &Node) -> Result<Passo, ErroExec> {
+        let [a] = args else {
+            return Err(erro_em(
+                "chimalab:execucao:argumentos",
+                "um dicionário se indexa por uma chave só: d[k]",
+                n,
+            ));
+        };
+        let o = self.avalia(a)?;
+        let k = Chave::de(&o).map_err(|m| erro_em("chimalab:execucao:chaveInvalida", m, a))?;
+        Ok(Passo::Chave(k, o))
     }
 
     /// O texto de `r["campo"]`.
@@ -1752,6 +1806,36 @@ fn campo_de(r: &Registro, nome: &str, n: &Node) -> Result<Obj, ErroExec> {
     ))
 }
 
+/// `d[k]`, ou o erro da chave ausente (com a sugestão da chave de texto mais próxima).
+pub(crate) fn valor_de(d: &Dicionario, k: &Chave, n: &Node) -> Result<Obj, ErroExec> {
+    if let Some(v) = d.get(k) {
+        return Ok(v.clone());
+    }
+    if let Err(m) = d.confere(k) {
+        return Err(erro_em("chimalab:execucao:tipoDeChave", m, n));
+    }
+    let (texto, sugestao) = match k {
+        Chave::Texto(s) => {
+            let limite = if s.chars().count() <= 4 { 1 } else { 2 };
+            let sug = d
+                .textos()
+                .map(|c| (distancia(s, c), c))
+                .filter(|(dist, _)| *dist <= limite)
+                .min_by_key(|(dist, _)| *dist)
+                .map_or(String::new(), |(_, c)| format!("; você quis dizer \"{c}\"?"));
+            (format!("\"{s}\""), sug)
+        }
+        Chave::Inteiro(i) => (i.to_string(), String::new()),
+        Chave::Real(b) => (exibicao::numero(f64::from_bits(*b)), String::new()),
+        Chave::Logico(b) => (b.to_string(), String::new()),
+    };
+    Err(erro_em(
+        "chimalab:execucao:chaveAusente",
+        format!("o dicionário não tem a chave {texto}{sugestao} (use get(d, k, padrão) ou haskey(d, k))"),
+        n,
+    ))
+}
+
 /// `o.campo`: campo de registro; numa lista, a lista dos campos de cada elemento; nos arrays,
 /// `.T` e `.H` são as transpostas.
 fn membro(o: Obj, campo: &str, n: &Node) -> Result<Obj, ErroExec> {
@@ -1785,6 +1869,11 @@ fn membro(o: Obj, campo: &str, n: &Node) -> Result<Obj, ErroExec> {
                 n,
             )),
         },
+        Obj::Dict(_) => Err(erro_em(
+            "chimalab:execucao:campoAusente",
+            format!("`.{campo}`: dicionários não têm campos; use d[\"{campo}\"]"),
+            n,
+        )),
         _ => Err(erro_em(
             "chimalab:execucao:campoAusente",
             format!("`.{campo}`: só registros têm campos, e isto é uma função"),
@@ -1800,6 +1889,7 @@ fn navega<'a>(o: &'a Obj, passos: &[Passo]) -> Option<&'a Obj> {
     };
     let filho = match (o, p) {
         (Obj::Registro(r), Passo::Campo(c)) => r.campo(c)?,
+        (Obj::Dict(d), Passo::Chave(k, _)) => d.get(k)?,
         (Obj::Lista(l), Passo::Indice(idx, true)) => {
             let dims = l.dims();
             // Posição linear dos subscritos escalares (dobrando as dimensões finais).
@@ -1837,6 +1927,22 @@ fn define(o: &mut Obj, passos: &[Passo], v: Obj, n: &Node) -> Result<(), ErroExe
     };
     let vazio_array = matches!(o, Obj::Array(a) if a.numel() == 0);
     match p {
+        Passo::Chave(k, original) => {
+            let Obj::Dict(d) = o else {
+                unreachable!("só se resolve uma chave diante de um dicionário")
+            };
+            d.confere(k)
+                .map_err(|m| erro_em("chimalab:execucao:tipoDeChave", m, n))?;
+            let filho = if resto.is_empty() {
+                v
+            } else {
+                let mut f = d.get(k).cloned().unwrap_or_else(vazio);
+                define(&mut f, resto, v, n)?;
+                f
+            };
+            d.insere(k.clone(), original.clone(), filho);
+            Ok(())
+        }
         Passo::Campo(c) => {
             if vazio_array {
                 *o = Obj::Registro(Registro::new());
@@ -1932,7 +2038,9 @@ fn define(o: &mut Obj, passos: &[Passo], v: Obj, n: &Node) -> Result<(), ErroExe
                         )),
                     }
                 }
-                Obj::Registro(_) => unreachable!("índice de registro vira campo ao resolver"),
+                Obj::Registro(_) | Obj::Dict(_) => {
+                    unreachable!("índice de registro ou dicionário vira campo ou chave ao resolver")
+                }
                 _ => Err(erro_em(
                     "chimalab:execucao:funcaoComoValor",
                     "uma função não recebe atribuição indexada (não é um array)",

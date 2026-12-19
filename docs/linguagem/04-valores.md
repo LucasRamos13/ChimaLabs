@@ -73,3 +73,26 @@ p = registro
 - **Desempacotamento:** `a, b = c` com uma lista de exatamente dois elementos (`chimalab:execucao:desempacotamento` se o número não bater).
 - `for x in c:` percorre os elementos (em ordem de coluna).
 - Operações aritméticas e condições pedem arrays (`chimalab:execucao:esperavaArray`); uma lista se chama com colchetes, não com parênteses (`chimalab:execucao:chamarArray`).
+
+## 4.10 Dicionários (DT-41)
+Um dicionário associa chaves a valores, guarda a ordem de inserção e encontra uma chave em tempo constante, qualquer que seja o tamanho.
+
+```
+>> d = dict(a=1, b="x");
+>> d["c"] = [1 2 3];
+>> d["a"] += 10;
+>> d
+d = dicionário com 3 entradas
+  "a" => 11
+  "b" => "x"
+  "c" => 1×3 double
+>> get(d, "z", 0)
+ans = 0
+```
+
+- **Criação:** `dict()`; `dict(a=1, b=2)` (chaves de texto); `dict(chaves, valores)` com duas listas ou arrays do mesmo tamanho. `d[k] = v` insere ou troca; trocar o valor não muda a posição da chave. Um dicionário se cria com `dict`: `d[k] = v` numa variável nova cria um array, como sempre.
+- **Chaves:** textos de uma linha, números reais ou lógicos, todos do mesmo tipo: o primeiro define o tipo do dicionário (outro tipo é erro `chimalab:execucao:tipoDeChave`, mesmo depois de esvaziar). Números valem pelo valor, sem a classe: `d[int8(3)]` e `d[3]` são a mesma entrada, `-0` e `0` também; inteiros grandes ficam exatos. NaN, complexos, arrays com mais de um elemento, listas e funções não são chaves (`chimalab:execucao:chaveInvalida`).
+- **Leitura:** `d[k]`; chave ausente é erro `chimalab:execucao:chaveAusente`, que sugere a chave de texto mais próxima. Para o caso opcional, `get(d, k, padrao)` e `haskey(d, k)`.
+- **Valores** de qualquer tipo; caminhos aninhados funcionam como nas listas: `d["r"].x = 1`, `d["v"][end + 1] = 4`, `d["x"]["y"] = 2`.
+- **Percorrer:** `for k in keys(d):` (ou `values(d)`); `for` direto num dicionário é erro, para não deixar implícito se percorre chaves ou pares.
+- **Semântica de valor:** `e = d` copia, como os arrays.

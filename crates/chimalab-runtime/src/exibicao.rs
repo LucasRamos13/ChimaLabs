@@ -216,7 +216,7 @@ pub fn corpo(o: &Obj) -> String {
                 .join("\n")
         }
         Obj::Array(v) => corpo_array(v, "").join("\n"),
-        Obj::Lista(_) | Obj::Registro(_) => corpo_conteiner(o).join("\n"),
+        Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_) => corpo_conteiner(o).join("\n"),
         f => descreve_funcao(f),
     }
 }
@@ -244,6 +244,11 @@ pub fn resumo(o: &Obj) -> String {
             let nomes: Vec<&str> = r.campos().iter().map(|(c, _)| c.as_str()).collect();
             format!("registro ({})", nomes.join(", "))
         }
+        Obj::Dict(d) => match d.len() {
+            0 => "dicionário vazio".into(),
+            1 => "dicionário com 1 entrada".into(),
+            n => format!("dicionário com {n} entradas"),
+        },
         f => descreve_funcao(f),
     }
 }
@@ -284,6 +289,21 @@ fn corpo_conteiner(o: &Obj) -> Vec<String> {
             }
             out
         }
+        Obj::Dict(d) => {
+            let mut out = vec![resumo(o)];
+            let entradas: Vec<_> = d.iter().collect();
+            let n = entradas.len();
+            for k in mostrados(n, n > LIMITE_EXIBICAO.min(20)) {
+                match k {
+                    Some(k) => {
+                        let (c, v) = entradas[k];
+                        out.push(format!("  {} => {}", resumo(c), resumo(v)));
+                    }
+                    None => out.push("  ⋮".into()),
+                }
+            }
+            out
+        }
         _ => unreachable!("só contêineres"),
     }
 }
@@ -303,7 +323,7 @@ fn descreve_funcao(o: &Obj) -> String {
             format!("função {}({})", f.nome, ps.join(", "))
         }
         Obj::Embutida(n) => format!("função embutida {n}"),
-        Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_) => unreachable!("só funções"),
+        Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_) => unreachable!("só funções"),
     }
 }
 
@@ -365,7 +385,7 @@ fn corpo_array(v: &Value, recuo: &str) -> Vec<String> {
 pub fn com_nome(nome: &str, o: &Obj) -> String {
     let linhas = match o {
         Obj::Array(v) => corpo_array(v, ""),
-        Obj::Lista(_) | Obj::Registro(_) => corpo_conteiner(o),
+        Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_) => corpo_conteiner(o),
         f => vec![descreve_funcao(f)],
     };
     let mut t = format!("{nome} = {}", linhas[0]);
@@ -468,7 +488,7 @@ fn alinha(s: String, sp: &Spec, padrao: char) -> String {
 pub fn em_fstring(o: &Obj, formato: Option<&str>) -> Result<String, String> {
     let v = match o {
         Obj::Array(v) => v,
-        Obj::Lista(_) | Obj::Registro(_) => return Ok(resumo(o)),
+        Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_) => return Ok(resumo(o)),
         f => return Ok(descreve_funcao(f)),
     };
     let sp = le_spec(formato.unwrap_or(""))?;

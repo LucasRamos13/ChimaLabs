@@ -203,5 +203,5 @@ As recomendações já estão implementadas e testadas; trocar é barato enquant
 
 **Respostas de 2026-11-26 (responsável: "pode usar suas recomendações"):** 49.A, 50.A, 51.A, 52.A, 53.A, 54.A, 55.P, 56.A.
 - Já implementadas: 49, 50, 51, 52, 53, 54 e 56 (2026-12-19: Ctrl+C com `ctrlc` 3.5.3; `split`/`join` aguardam as listas de textos da 55).
-- 55 decidida em 2026-12-19 no DT-41 (listas `{…}` com um índice só, registros `{nome = …}`, espalhamento com `...`, `dict(…)` com ordem de inserção, semântica de valor); listas e registros implementados no F009 (2026-12-19); dicionários no F025.
+- 55 decidida em 2026-12-19 no DT-41 (listas `{…}` com um índice só, registros `{nome = …}`, espalhamento com `...`, `dict(…)` com ordem de inserção, semântica de valor); listas e registros implementados no F009 e dicionários no F025 (2026-12-19).
 

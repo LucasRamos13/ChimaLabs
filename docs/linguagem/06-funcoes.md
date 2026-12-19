@@ -118,7 +118,19 @@ Ver §4.9. `numel`, `size`, `length`, `ndims` e `isempty` valem para listas (pel
 | `isfield(r, "c")`, `isfield(r, {"a", "b"})` | lógico: o campo existe (falso se `r` não for registro); com uma lista, um lógico por nome |
 | `rmfield(r, "c")`, `rmfield(r, {"a", "b"})` | cópia de `r` sem os campos; campo ausente é erro `chimalab:execucao:campoAusente` |
 | `islist(x)`, `isrecord(x)` | lógico: `x` é lista; `x` é registro |
-| `isequal(a, b, …)` | também com listas (mesma forma, elementos iguais) e registros (mesmos campos em qualquer ordem, valores iguais) |
+| `isequal(a, b, …)` | também com listas (mesma forma, elementos iguais), registros (mesmos campos em qualquer ordem, valores iguais) e dicionários (mesmas chaves em qualquer ordem, valores iguais) |
+
+## 6.4.5 Dicionários
+Ver §4.10. `numel`, `length`, `size` (n×1, uma linha por entrada) e `isempty` contam as entradas; `class` dá `"dict"`.
+
+| Função | Resultado |
+|---|---|
+| `dict()`, `dict(nome=valor, …)`, `dict(chaves, valores)` | dicionário vazio; com chaves de texto; com as chaves e os valores de duas listas (ou arrays) do mesmo tamanho; chave repetida fica com o último valor |
+| `keys(d)`, `values(d)` | lista das chaves e lista dos valores, na ordem de inserção |
+| `get(d, k, padrao)`, `get(d, k)` | `d[k]`, ou `padrao` (`[]` se omitido) quando a chave não existe |
+| `haskey(d, k)` | lógico: a chave existe |
+| `rmkey(d, k)`, `rmkey(d, {k1, k2})` | cópia de `d` sem as chaves; chave ausente é erro `chimalab:execucao:chaveAusente` |
+| `isdict(x)` | lógico: `x` é dicionário |
 
 ## 6.5 Classes
 `double single logical char int8 int16 int32 int64 uint8 uint16 uint32 uint64` convertem com as regras da §4.2 (arredondamento do meio para longe de zero, saturação).

@@ -602,7 +602,8 @@ fn stats_round(x: f64, c: i32) -> f64 {
 
 /// Igualdade de `isequal`: arrays pelos valores (classes podem diferir), listas elemento a
 /// elemento com a mesma forma, registros com os mesmos campos (em qualquer ordem) e valores
-/// iguais, funções pela identidade.
+/// iguais, dicionários com as mesmas chaves (em qualquer ordem) e valores iguais, funções pela
+/// identidade.
 pub(crate) fn iguais_obj(a: &Obj, b: &Obj) -> bool {
     match (a, b) {
         (Obj::Array(x), Obj::Array(y)) => iguais(x, y),
@@ -619,17 +620,28 @@ pub(crate) fn iguais_obj(a: &Obj, b: &Obj) -> bool {
                     .iter()
                     .all(|(c, v)| y.campo(c).is_some_and(|w| iguais_obj(v, w)))
         }
-        (Obj::Lista(_) | Obj::Registro(_) | Obj::Array(_), _) => false,
+        (Obj::Dict(x), Obj::Dict(y)) => {
+            x.len() == y.len()
+                && x.iter().all(|(k, v)| {
+                    crate::dicionario::Chave::de(k)
+                        .ok()
+                        .and_then(|k| y.get(&k))
+                        .is_some_and(|w| iguais_obj(v, w))
+                })
+        }
+        (Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_) | Obj::Array(_), _) => false,
         _ => a == b,
     }
 }
 
-/// Bytes de um valor: arrays pelos elementos; listas e registros pela soma do conteúdo.
+/// Bytes de um valor: arrays pelos elementos; listas, registros e dicionários pela soma do
+/// conteúdo.
 fn bytes_obj(o: &Obj) -> usize {
     match o {
         Obj::Array(v) => bytes(v),
         Obj::Lista(l) => l.as_slice().iter().map(bytes_obj).sum(),
         Obj::Registro(r) => r.campos().iter().map(|(_, v)| bytes_obj(v)).sum(),
+        Obj::Dict(d) => d.iter().map(|(k, v)| bytes_obj(k) + bytes_obj(v)).sum(),
         _ => 0,
     }
 }
@@ -939,14 +951,15 @@ pub fn chama(
     if crate::conteineres::atende(nome) {
         return crate::conteineres::chama(nome, pos, nomeados, n);
     }
-    // Forma de listas e registros (um registro é 1×1): a mesma conta, sobre um substituto da
-    // mesma forma.
+    // Forma de listas, registros (1×1) e dicionários (n×1, uma linha por entrada): a mesma
+    // conta, sobre um substituto da mesma forma.
     let mut pos = pos;
     if matches!(nome, "numel" | "ndims" | "length" | "isempty" | "size")
-        && let Some(o @ (Obj::Lista(_) | Obj::Registro(_))) = pos.first()
+        && let Some(o @ (Obj::Lista(_) | Obj::Registro(_) | Obj::Dict(_))) = pos.first()
     {
         let d = match o {
             Obj::Lista(l) => l.dims().to_vec(),
+            Obj::Dict(d) => vec![d.len(), 1],
             _ => vec![1, 1],
         };
         pos[0] = Obj::Array(Value::Logical(NdArray::filled_nd(&d, false)));
@@ -1276,6 +1289,12 @@ pub fn chama(
                         Obj::Registro(_) => {
                             [k.clone(), "1×1".into(), "record".into(), bytes_obj(o).to_string()]
                         }
+                        Obj::Dict(d) => [
+                            k.clone(),
+                            exibicao::tamanho(&[d.len(), 1]),
+                            "dict".into(),
+                            bytes_obj(o).to_string(),
+                        ],
                         _ => [k.clone(), "1×1".into(), "function".into(), "—".into()],
                     })
                     .collect();
@@ -1464,6 +1483,7 @@ pub fn chama(
                 Obj::Array(v) => v.class().name(),
                 Obj::Lista(_) => "list",
                 Obj::Registro(_) => "record",
+                Obj::Dict(_) => "dict",
                 _ => "function",
             }))
         }
