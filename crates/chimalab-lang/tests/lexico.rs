@@ -519,3 +519,23 @@ fn aspa_depois_de_palavra_reservada() {
         assert_eq!(sem_fim(toks(&format!("{w}'"))), vec![id(w), op(Op::Quote)], "{w}");
     }
 }
+
+/// DT-41: `...` é um token só (espalhamento), inclusive colado a um número; `..` não é.
+#[test]
+fn reticencias() {
+    assert_eq!(
+        sem_fim(toks("f(c...)")),
+        [id("f"), op(Op::LParen), id("c"), op(Op::Ellipsis), op(Op::RParen)]
+    );
+    assert_eq!(sem_fim(toks("1...")), [num(1.0), op(Op::Ellipsis)]);
+    assert_eq!(sem_fim(toks("x....")), [id("x"), op(Op::Ellipsis), op(Op::Dot)]);
+    assert_eq!(sem_fim(toks("a..")), [id("a"), op(Op::Dot), op(Op::Dot)]);
+    assert_eq!(Op::Ellipsis.text(), "...");
+    // Dentro de chaves, a quebra de linha não vira token (a lista continua).
+    assert_eq!(
+        sem_fim(toks("{1,\n 2}")),
+        [op(Op::LBrace), num(1.0), op(Op::Comma), num(2.0), op(Op::RBrace)]
+    );
+    assert!(incomplete("c = {1,\n"));
+    assert!(!incomplete("c = {1,\n 2}\n"));
+}

@@ -105,6 +105,8 @@ pub enum Op {
     SlashAssign,
     /// `->` (função anônima, DT-39)
     Arrow,
+    /// `...` (espalhamento, DT-41).
+    Ellipsis,
 }
 
 impl Op {
@@ -140,6 +142,7 @@ impl Op {
             Op::RBracket => "]",
             Op::LBrace => "{",
             Op::RBrace => "}",
+            Op::Ellipsis => "...",
             Op::Dot => ".",
             Op::At => "@",
             Op::Amp => "&",
@@ -825,6 +828,12 @@ impl<'s> Lexer<'s> {
     fn operator(&mut self, line: usize, col: usize, start: usize) -> Result<(), LexError> {
         let c = self.peek(0).expect("há caractere");
         let d = self.peek(1);
+        if c == '.' && d == Some('.') && self.peek(2) == Some('.') {
+            for _ in 0..3 {
+                self.bump();
+            }
+            return self.emit(Tok::Op(Op::Ellipsis), line, col, start);
+        }
         let dois = match (c, d) {
             ('.', Some('*')) => Some(Op::DotStar),
             ('.', Some('/')) => Some(Op::DotSlash),

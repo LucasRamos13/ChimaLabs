@@ -580,3 +580,60 @@ fn sequencias_longas_nao_esgotam_o_aninhamento() {
     let blocos = (0..150).map(|k| format!("if a:\n    b{k}\n")).collect::<String>();
     assert!(parse_program(&blocos).is_ok());
 }
+
+/// DT-41: listas `{…}` (linhas por `;`, quebras de linha ignoradas, vírgula no fim), registros
+/// `{nome = valor}` e espalhamento `x...` em chamadas e literais.
+#[test]
+fn listas_registros_e_espalhamento() {
+    assert_eq!(e("{}"), "(lista)");
+    assert_eq!(e("{1}"), "(lista (1))");
+    assert_eq!(e("{1, \"a\", x}"), "(lista (1 \"a\" x))");
+    assert_eq!(e("{1, 2; 3, 4}"), "(lista (1 2) (3 4))");
+    assert_eq!(e("{1, 2,}"), "(lista (1 2))");
+    assert_eq!(e("{1, 2;}"), "(lista (1 2))");
+    assert_eq!(e("{\n  1,\n  2\n}"), "(lista (1 2))");
+    assert_eq!(e("{{1}, {}}"), "(lista ((lista (1)) (lista)))");
+    assert_eq!(e("{a == 1}"), "(lista ((== a 1)))");
+    assert_eq!(e("{x -> x + 1}"), "(lista ((-> (x) (+ x 1))))");
+    assert_eq!(e("{a = 1, b = \"x\"}"), "(registro (a 1) (b \"x\"))");
+    assert_eq!(e("{a = 1,}"), "(registro (a 1))");
+    assert_eq!(e("{a = {b = 2}}"), "(registro (a (registro (b 2))))");
+    assert_eq!(e("f(c...)"), "(call f (... c))");
+    assert_eq!(e("f(1, c..., 2)"), "(call f 1 (... c) 2)");
+    assert_eq!(e("f(a + b...)"), "(call f (... (+ a b)))");
+    assert_eq!(e("[c... 1]"), "[(... c) 1]");
+    assert_eq!(e("{c..., d...}"), "(lista ((... c) (... d)))");
+    assert_eq!(e("c[2].nome"), "(. (idx c 2) nome)");
+    // Atribuições a campos, índices e caminhos.
+    assert_eq!(p("p.a.b = 1"), "(= (. (. p a) b) 1)");
+    assert_eq!(p("c[2][1] = 0"), "(= (idx (idx c 2) 1) 0)");
+    assert_eq!(p("a, b = c"), "(= (a b) c)");
+}
+
+/// Erros dos literais entre chaves e do espalhamento, com posição.
+#[test]
+fn erros_de_listas_e_registros() {
+    assert_eq!(erro("{a = 1, 2}"), ("chimalab:sintaxe:listaMisturada", 1, 9));
+    assert_eq!(erro("{1, a = 2}"), ("chimalab:sintaxe:listaMisturada", 1, 5));
+    assert_eq!(erro("{a = 1, a = 2}"), ("chimalab:sintaxe:campoRepetido", 1, 9));
+    assert_eq!(erro("{a = 1; b = 2}").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{if = 1}").0, "chimalab:sintaxe:palavraReservada");
+    assert_eq!(erro("{1 2}").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{1,, 2}").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{1").0, "chimalab:lexico:delimitadorNaoFechado");
+    assert_eq!(erro("x = c...").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("A[c...]").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("f(x = c...)").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{a = c...}").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{c... + 1}").0, "chimalab:sintaxe:tokenInesperado");
+    assert_eq!(erro("{a, b} = 1").0, "chimalab:sintaxe:alvoInvalido");
+    let msg = parse_program("{a = 1, 2}").unwrap_err().to_string();
+    assert!(msg.contains("registro") && msg.contains("lista"), "{msg}");
+    let msg = parse_program("{a = 1, a = 2}").unwrap_err().to_string();
+    assert!(msg.contains("`a` repetido"), "{msg}");
+    // Aninhamento profundo de chaves vira erro, não estouro de pilha.
+    let fundo = format!("{}1{}", "{".repeat(5000), "}".repeat(5000));
+    assert_eq!(erro(&fundo).0, "chimalab:sintaxe:aninhamentoProfundo");
+    let fundo = format!("{}1{}", "{a = ".repeat(5000), "}".repeat(5000));
+    assert_eq!(erro(&fundo).0, "chimalab:sintaxe:aninhamentoProfundo");
+}

@@ -130,6 +130,7 @@ pub fn todas() -> Vec<&'static str> {
         .chain(crate::especiais::NOMES)
         .chain(crate::aleatorios::NOMES)
         .chain(crate::textos::NOMES)
+        .chain(crate::conteineres::NOMES)
         .copied()
         .collect()
 }
@@ -144,6 +145,7 @@ pub fn nome(nome: &str) -> Option<&'static str> {
         .chain(crate::especiais::NOMES)
         .chain(crate::aleatorios::NOMES)
         .chain(crate::textos::NOMES)
+        .chain(crate::conteineres::NOMES)
         .copied()
         .find(|&n| n == nome)
 }
@@ -598,6 +600,40 @@ fn stats_round(x: f64, c: i32) -> f64 {
     chimalab_math::special::round_digits(x, c)
 }
 
+/// Igualdade de `isequal`: arrays pelos valores (classes podem diferir), listas elemento a
+/// elemento com a mesma forma, registros com os mesmos campos (em qualquer ordem) e valores
+/// iguais, funções pela identidade.
+pub(crate) fn iguais_obj(a: &Obj, b: &Obj) -> bool {
+    match (a, b) {
+        (Obj::Array(x), Obj::Array(y)) => iguais(x, y),
+        (Obj::Lista(x), Obj::Lista(y)) => {
+            x.dims() == y.dims()
+                && x.as_slice()
+                    .iter()
+                    .zip(y.as_slice())
+                    .all(|(p, q)| iguais_obj(p, q))
+        }
+        (Obj::Registro(x), Obj::Registro(y)) => {
+            x.campos().len() == y.campos().len()
+                && x.campos()
+                    .iter()
+                    .all(|(c, v)| y.campo(c).is_some_and(|w| iguais_obj(v, w)))
+        }
+        (Obj::Lista(_) | Obj::Registro(_) | Obj::Array(_), _) => false,
+        _ => a == b,
+    }
+}
+
+/// Bytes de um valor: arrays pelos elementos; listas e registros pela soma do conteúdo.
+fn bytes_obj(o: &Obj) -> usize {
+    match o {
+        Obj::Array(v) => bytes(v),
+        Obj::Lista(l) => l.as_slice().iter().map(bytes_obj).sum(),
+        Obj::Registro(r) => r.campos().iter().map(|(_, v)| bytes_obj(v)).sum(),
+        _ => 0,
+    }
+}
+
 /// Bytes ocupados pelos elementos nesta implementação (`char` guarda um caractere Unicode em
 /// 4 bytes; lógico, 1).
 fn bytes(v: &Value) -> usize {
@@ -899,6 +935,21 @@ pub fn chama(
     }
     if crate::aleatorios::atende(nome) {
         return crate::aleatorios::chama(it, nome, &pos, &nomeados, n);
+    }
+    if crate::conteineres::atende(nome) {
+        return crate::conteineres::chama(nome, pos, nomeados, n);
+    }
+    // Forma de listas e registros (um registro é 1×1): a mesma conta, sobre um substituto da
+    // mesma forma.
+    let mut pos = pos;
+    if matches!(nome, "numel" | "ndims" | "length" | "isempty" | "size")
+        && let Some(o @ (Obj::Lista(_) | Obj::Registro(_))) = pos.first()
+    {
+        let d = match o {
+            Obj::Lista(l) => l.dims().to_vec(),
+            _ => vec![1, 1],
+        };
+        pos[0] = Obj::Array(Value::Logical(NdArray::filled_nd(&d, false)));
     }
     // Opções nomeadas aceitas por função (`range` confere as suas).
     let aceitas: &[&str] = match nome {
@@ -1216,6 +1267,15 @@ pub fn chama(
                             v.class().name().to_string(),
                             bytes(v).to_string(),
                         ],
+                        Obj::Lista(l) => [
+                            k.clone(),
+                            exibicao::tamanho(l.dims()),
+                            "list".into(),
+                            bytes_obj(o).to_string(),
+                        ],
+                        Obj::Registro(_) => {
+                            [k.clone(), "1×1".into(), "record".into(), bytes_obj(o).to_string()]
+                        }
                         _ => [k.clone(), "1×1".into(), "function".into(), "—".into()],
                     })
                     .collect();
@@ -1402,6 +1462,8 @@ pub fn chama(
             conta(nome, &pos, 1, 1, n)?;
             um(Value::text(match &pos[0] {
                 Obj::Array(v) => v.class().name(),
+                Obj::Lista(_) => "list",
+                Obj::Registro(_) => "record",
                 _ => "function",
             }))
         }
@@ -1724,11 +1786,7 @@ pub fn chama(
         }
         "isequal" => {
             conta(nome, &pos, 2, usize::MAX, n)?;
-            let a = arr(&pos[0], n)?;
-            let mut r = true;
-            for o in &pos[1..] {
-                r &= iguais(a, arr(o, n)?);
-            }
+            let r = pos[1..].iter().all(|o| iguais_obj(&pos[0], o));
             Ok(vec![logico(r)])
         }
         _ => {

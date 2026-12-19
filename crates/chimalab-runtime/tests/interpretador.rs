@@ -485,13 +485,16 @@ fn ca_indices_e_atribuicao() {
     );
     assert_eq!(
         erro("v = [1 2]\nv[2, 2, 2] = 1\nv.x\n").0,
-        "chimalab:execucao:naoSuportado"
+        "chimalab:execucao:campoAusente"
     );
     assert_eq!(
         erro("v = [1 2]\nv[1][1] = 0\n").0,
         "chimalab:execucao:naoSuportado"
     );
-    assert_eq!(erro("s.a = 1\n").0, "chimalab:execucao:naoSuportado");
+    // `s.a = 1` numa variável nova cria um registro (DT-41; antes era `naoSuportado`).
+    let (it, r) = roda("s.a = 1\n");
+    assert!(r.erro.is_none());
+    assert!(matches!(it.variavel("s"), Some(Obj::Registro(_))));
     assert_eq!(
         erro("f = x -> x\nf[1] = 2\n").0,
         "chimalab:execucao:funcaoComoValor"

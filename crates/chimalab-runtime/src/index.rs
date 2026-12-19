@@ -417,3 +417,27 @@ fn atribui_mesma_classe(
         _ => unreachable!("lado direito convertido para a classe do alvo"),
     }
 }
+
+/// Leitura indexada de um array de qualquer elemento (listas, DT-41).
+pub(crate) fn seleciona<T: Element>(a: &NdArray<T>, idx: &[Index]) -> Result<NdArray<T>, RuntimeError> {
+    if idx.is_empty() {
+        return Ok(a.clone());
+    }
+    select(a, idx)
+}
+
+/// Atribuição indexada num array de qualquer elemento, crescendo com `vazio`.
+pub(crate) fn atribui_elementos<T: Element>(
+    a: &mut NdArray<T>,
+    idx: &[Index],
+    rhs: &NdArray<T>,
+    vazio: T,
+) -> Result<(), RuntimeError> {
+    assign(a, idx, rhs, vazio)
+}
+
+/// Remoção indexada num array de qualquer elemento.
+pub(crate) fn apaga_elementos<T: Element>(a: &mut NdArray<T>, idx: &[Index]) -> Result<(), RuntimeError> {
+    *a = delete(a, idx)?;
+    Ok(())
+}

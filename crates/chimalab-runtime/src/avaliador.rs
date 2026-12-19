@@ -73,6 +73,102 @@ pub enum Obj {
     Funcao(Arc<Funcao>),
     /// Função embutida, pelo nome.
     Embutida(&'static str),
+    /// Lista (DT-41): array de valores quaisquer, em ordem de coluna.
+    Lista(NdArray<Obj>),
+    /// Registro (DT-41): campos nomeados na ordem de criação.
+    Registro(Registro),
+}
+
+/// Registro (DT-41): campos nomeados, na ordem de criação.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Registro {
+    campos: Vec<(String, Obj)>,
+}
+
+impl Registro {
+    /// Registro sem campos.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Valor do campo, se existir.
+    pub fn campo(&self, nome: &str) -> Option<&Obj> {
+        self.campos.iter().find(|(n, _)| n == nome).map(|(_, v)| v)
+    }
+
+    fn campo_mut(&mut self, nome: &str) -> Option<&mut Obj> {
+        self.campos.iter_mut().find(|(n, _)| n == nome).map(|(_, v)| v)
+    }
+
+    /// Define o campo (no lugar, se existir; no fim, se for novo).
+    pub fn define(&mut self, nome: &str, v: Obj) {
+        match self.campo_mut(nome) {
+            Some(x) => *x = v,
+            None => self.campos.push((nome.to_string(), v)),
+        }
+    }
+
+    /// Remove o campo, se existir.
+    pub fn remove(&mut self, nome: &str) -> Option<Obj> {
+        let k = self.campos.iter().position(|(n, _)| n == nome)?;
+        Some(self.campos.remove(k).1)
+    }
+
+    /// Campos na ordem de criação.
+    pub fn campos(&self) -> &[(String, Obj)] {
+        &self.campos
+    }
+}
+
+impl Obj {
+    /// O tipo, para mensagens: "um array", "uma lista", "um registro" ou "uma função".
+    pub fn tipo(&self) -> &'static str {
+        match self {
+            Obj::Array(_) => "um array",
+            Obj::Lista(_) => "uma lista",
+            Obj::Registro(_) => "um registro",
+            _ => "uma função",
+        }
+    }
+
+    /// Lista linha com estes elementos.
+    pub fn lista(itens: Vec<Obj>) -> Obj {
+        let n = itens.len();
+        Obj::Lista(NdArray::from_shape_vec(&[if n == 0 { 0 } else { 1 }, n], itens).expect("forma"))
+    }
+
+    /// `true` para funções (anônimas, `def` e embutidas).
+    pub fn e_funcao(&self) -> bool {
+        matches!(self, Obj::Anonima(_) | Obj::Funcao(_) | Obj::Embutida(_))
+    }
+}
+
+/// Elemento novo de uma lista que cresce: o array vazio.
+fn vazio() -> Obj {
+    Obj::Array(Value::doubles(&[0, 0], Vec::new()))
+}
+
+/// Erro de quem esperava um array e recebeu outra coisa.
+pub(crate) fn nao_e_array(o: &Obj, contexto: &str, n: &Node) -> ErroExec {
+    if o.e_funcao() {
+        erro_em(
+            "chimalab:execucao:funcaoComoValor",
+            format!("{contexto}: esperava um array, veio uma função (para chamá-la, use f(x))"),
+            n,
+        )
+    } else {
+        erro_em(
+            "chimalab:execucao:esperavaArray",
+            format!("{contexto}: esperava um array, veio {}", o.tipo()),
+            n,
+        )
+    }
+}
+
+/// Passo de um alvo de atribuição já resolvido: subscritos (com a marca de elemento) ou campo.
+enum Passo {
+    Indice(Vec<Index>, bool),
+    Campo(String),
 }
 
 /// O que a execução produz para o console.
@@ -449,7 +545,7 @@ impl Interpretador {
             StmtKind::Expr(e) => {
                 // Um nome de variável sozinho mostra a variável sem mexer em `ans`.
                 if let Expr::Ident(n) = &e.expr
-                    && matches!(self.le(n), Some(Obj::Array(_)))
+                    && matches!(self.le(n), Some(Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_)))
                 {
                     if s.show {
                         self.mostra(n);
@@ -467,15 +563,27 @@ impl Interpretador {
             StmtKind::Assign(alvos, valor) => {
                 let vals = if alvos.len() == 1 {
                     vec![self.avalia(valor)?]
-                } else {
-                    if !matches!(valor.expr, Expr::Call(..)) {
-                        return Err(erro_em(
-                            "chimalab:execucao:variasSaidas",
-                            "só uma chamada de função produz várias saídas",
-                            valor,
-                        ));
-                    }
+                } else if matches!(valor.expr, Expr::Call(..)) {
                     self.saidas_de(valor, alvos.len())?
+                } else {
+                    // `a, b = lista` desempacota (DT-41).
+                    match self.avalia(valor)? {
+                        Obj::Lista(l) if l.numel() == alvos.len() => l.into_vec(),
+                        Obj::Lista(l) => {
+                            return Err(erro_em(
+                                "chimalab:execucao:desempacotamento",
+                                format!("{} alvos para uma lista de {} elementos", alvos.len(), l.numel()),
+                                valor,
+                            ));
+                        }
+                        _ => {
+                            return Err(erro_em(
+                                "chimalab:execucao:variasSaidas",
+                                "só uma chamada de função ou uma lista dá vários valores",
+                                valor,
+                            ));
+                        }
+                    }
                 };
                 for (a, v) in alvos.iter().zip(vals) {
                     self.atribui(a, v)?;
@@ -525,7 +633,23 @@ impl Interpretador {
                     }
                     return Ok(Fluxo::Normal);
                 }
-                let v = self.array(it)?;
+                let v = match self.avalia(it)? {
+                    Obj::Array(v) => v,
+                    Obj::Lista(l) => {
+                        // Listas: os elementos, em ordem de coluna (DT-41).
+                        for x in l.into_vec() {
+                            self.verifica_interrupcao(it)?;
+                            self.quadro().insert(var.clone(), x);
+                            match self.bloco(corpo)? {
+                                Fluxo::Break => break,
+                                Fluxo::Return(r) => return Ok(Fluxo::Return(r)),
+                                Fluxo::Normal | Fluxo::Continue => {}
+                            }
+                        }
+                        return Ok(Fluxo::Normal);
+                    }
+                    o => return Err(nao_e_array(&o, "`for` percorre arrays e listas", it)),
+                };
                 let linhas = v.dims()[0];
                 let ncols = if v.numel() == 0 { 0 } else { v.numel() / linhas };
                 for j in 0..ncols {
@@ -613,31 +737,21 @@ impl Interpretador {
                 self.quadro().insert(n.clone(), v);
                 Ok(())
             }
-            Expr::Index(base, args) => {
+            Expr::Index(base, args)
+                if matches!(&base.expr, Expr::Ident(nome)
+                    if matches!(self.le(nome), None | Some(Obj::Array(_))))
+                    && matches!(v, Obj::Array(_)) =>
+            {
+                // Caminho rápido: array numérico (ou variável nova) com um array à direita.
                 let Expr::Ident(nome) = &base.expr else {
-                    return Err(erro_em(
-                        "chimalab:execucao:naoSuportado",
-                        "atribuição a índice de índice ou de membro ainda não é suportada",
-                        alvo,
-                    ));
+                    unreachable!("conferido no padrão")
                 };
                 let Obj::Array(rhs) = v else {
-                    return Err(erro_em(
-                        "chimalab:execucao:funcaoComoValor",
-                        "uma função não pode ser elemento de um array",
-                        alvo,
-                    ));
+                    unreachable!("conferido no padrão")
                 };
                 let dims = match self.le(nome) {
                     Some(Obj::Array(a)) => a.dims().to_vec(),
-                    Some(_) => {
-                        return Err(erro_em(
-                            "chimalab:execucao:funcaoComoValor",
-                            format!("`{nome}` é uma função, não um array"),
-                            base,
-                        ));
-                    }
-                    None => vec![0, 0],
+                    _ => vec![0, 0],
                 };
                 let idx = self.indices(&dims, args)?;
                 verifica_tamanho(&tamanho_apos(&dims, &idx)).map_err(|e| de_runtime(e, alvo))?;
@@ -661,11 +775,75 @@ impl Interpretador {
                     }
                 }
             }
-            _ => Err(erro_em(
-                "chimalab:execucao:naoSuportado",
-                "atribuição a membro ainda não é suportada (estruturas entram depois)",
-                alvo,
-            )),
+            _ => self.atribui_caminho(alvo, v),
+        }
+    }
+
+    /// Atribuição a um alvo com campos e índices (`p.nome = …`, `c[2] = …`, `ps[2].idade = …`).
+    /// Em caso de erro, a variável fica como estava.
+    fn atribui_caminho(&mut self, alvo: &Node, v: Obj) -> Result<(), ErroExec> {
+        let mut sint: Vec<&Node> = Vec::new();
+        let mut raiz = alvo;
+        loop {
+            match &raiz.expr {
+                Expr::Index(b, _) | Expr::Member(b, _) => {
+                    sint.push(raiz);
+                    raiz = b;
+                }
+                Expr::Ident(_) => break,
+                _ => {
+                    return Err(erro_em(
+                        "chimalab:sintaxe:alvoInvalido",
+                        "só variáveis, seus índices e campos recebem atribuição",
+                        alvo,
+                    ));
+                }
+            }
+        }
+        sint.reverse();
+        let Expr::Ident(nome) = &raiz.expr else {
+            unreachable!("o laço termina num nome")
+        };
+        // Resolve os passos com a forma de cada contêiner no caminho (para o `end`).
+        let mut passos: Vec<Passo> = Vec::with_capacity(sint.len());
+        for s in &sint {
+            match &s.expr {
+                Expr::Member(_, campo) => passos.push(Passo::Campo(campo.clone())),
+                Expr::Index(_, args) => {
+                    let (registro, dims) = match self.le(nome).and_then(|o| navega(o, &passos)) {
+                        Some(Obj::Registro(_)) => (true, Vec::new()),
+                        Some(Obj::Lista(l)) => (false, l.dims().to_vec()),
+                        Some(Obj::Array(a)) => (false, a.dims().to_vec()),
+                        _ => (false, vec![0, 0]),
+                    };
+                    if registro {
+                        let c = self.nome_de_campo(args, s)?;
+                        passos.push(Passo::Campo(c));
+                    } else {
+                        let idx = self.indices(&dims, args)?;
+                        let el = e_elemento(&idx, args);
+                        passos.push(Passo::Indice(idx, el));
+                    }
+                }
+                _ => unreachable!("só índices e campos"),
+            }
+        }
+        let atual = self.quadro().remove(nome);
+        let existia = atual.is_some();
+        let mut valor = atual.unwrap_or_else(vazio);
+        // Caminhos longos podem falhar depois de criar campos intermediários: guarda o original.
+        let copia = (passos.len() > 1 && existia).then(|| valor.clone());
+        match define(&mut valor, &passos, v, alvo) {
+            Ok(()) => {
+                self.quadro().insert(nome.clone(), valor);
+                Ok(())
+            }
+            Err(e) => {
+                if existia {
+                    self.quadro().insert(nome.clone(), copia.unwrap_or(valor));
+                }
+                Err(e)
+            }
         }
     }
 
@@ -761,21 +939,23 @@ impl Interpretador {
                 Ok(v.swap_remove(0))
             }
             Expr::Member(base, campo) => {
-                let v = self.array(base)?;
-                match campo.as_str() {
-                    "T" => transpose(&v, false).map(Obj::Array).map_err(|e| de_runtime(e, n)),
-                    "H" => transpose(&v, true).map(Obj::Array).map_err(|e| de_runtime(e, n)),
-                    _ => Err(erro_em(
-                        "chimalab:execucao:naoSuportado",
-                        format!("membro `{campo}` desconhecido (estruturas entram depois)"),
-                        n,
-                    )),
-                }
+                let o = self.avalia(base)?;
+                membro(o, campo, n)
             }
             Expr::Matrix(linhas) => {
                 let mut rows = Vec::with_capacity(linhas.len());
                 for l in linhas {
-                    let partes = l.iter().map(|x| self.array(x)).collect::<Result<Vec<_>, _>>()?;
+                    let mut objs = Vec::with_capacity(l.len());
+                    for x in l {
+                        self.elementos(x, &mut objs)?;
+                    }
+                    let partes = objs
+                        .into_iter()
+                        .map(|o| match o {
+                            Obj::Array(v) => Ok(v),
+                            o => Err(nao_e_array(&o, "elemento de matriz", n)),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
                     rows.push(horzcat(&partes).map_err(|e| de_runtime(e, n))?);
                 }
                 if rows.is_empty() {
@@ -783,6 +963,20 @@ impl Interpretador {
                 }
                 vertcat(&rows).map(Obj::Array).map_err(|e| de_runtime(e, n))
             }
+            Expr::Lista(linhas) => self.lista_literal(linhas, n),
+            Expr::Registro(campos) => {
+                let mut r = Registro::new();
+                for (nome, e) in campos {
+                    let v = self.avalia(e)?;
+                    r.define(nome, v);
+                }
+                Ok(Obj::Registro(r))
+            }
+            Expr::Espalha(_) => Err(erro_em(
+                "chimalab:execucao:espalhamentoForaDeLugar",
+                "`...` só vale em argumentos de chamada e em elementos de lista ou matriz",
+                n,
+            )),
             Expr::Lambda(params, corpo) => {
                 let mut livres = HashSet::new();
                 variaveis_livres(corpo, &params.iter().cloned().collect(), &mut livres);
@@ -804,11 +998,58 @@ impl Interpretador {
     pub(crate) fn array(&mut self, n: &Node) -> Result<Value, ErroExec> {
         match self.avalia(n)? {
             Obj::Array(v) => Ok(v),
-            _ => Err(erro_em(
-                "chimalab:execucao:funcaoComoValor",
-                "esperava um array, veio uma função",
+            o => Err(nao_e_array(&o, "valor", n)),
+        }
+    }
+
+    /// Literal de lista: linhas de elementos (com `x...` espalhado).
+    fn lista_literal(&mut self, linhas: &[Vec<Node>], n: &Node) -> Result<Obj, ErroExec> {
+        let mut rows: Vec<Vec<Obj>> = Vec::with_capacity(linhas.len());
+        for l in linhas {
+            let mut row = Vec::with_capacity(l.len());
+            for x in l {
+                self.elementos(x, &mut row)?;
+            }
+            if !row.is_empty() {
+                rows.push(row);
+            }
+        }
+        let nl = rows.len();
+        let nc = rows.first().map_or(0, Vec::len);
+        if let Some(r) = rows.iter().find(|r| r.len() != nc) {
+            return Err(erro_em(
+                "chimalab:runtime:dimensoesIncompativeis",
+                format!(
+                    "as linhas da lista têm tamanhos diferentes ({nc} e {} elementos)",
+                    r.len()
+                ),
                 n,
-            )),
+            ));
+        }
+        // Ordem de coluna.
+        let mut cols: Vec<std::vec::IntoIter<Obj>> = rows.into_iter().map(Vec::into_iter).collect();
+        let mut dados = Vec::with_capacity(nl * nc);
+        for _ in 0..nc {
+            for c in &mut cols {
+                dados.push(c.next().expect("linhas do mesmo tamanho"));
+            }
+        }
+        Ok(Obj::Lista(
+            NdArray::from_shape_vec(&[nl, nc], dados).expect("forma"),
+        ))
+    }
+
+    /// Avalia `x` e acrescenta o valor a `out`, ou os elementos dele se for `x...`.
+    fn elementos(&mut self, x: &Node, out: &mut Vec<Obj>) -> Result<(), ErroExec> {
+        match &x.expr {
+            Expr::Espalha(e) => {
+                let v = self.avalia(e)?;
+                espalha_em(v, e, out)
+            }
+            _ => {
+                out.push(self.avalia(x)?);
+                Ok(())
+            }
         }
     }
 
@@ -884,12 +1125,10 @@ impl Interpretador {
     }
 
     fn binaria(&mut self, op: Op, x: Obj, y: Obj, a: &Node, b: &Node) -> Result<Value, ErroExec> {
-        let (Obj::Array(x), Obj::Array(y)) = (x, y) else {
-            return Err(erro_em(
-                "chimalab:execucao:funcaoComoValor",
-                "operação aritmética com uma função (para chamá-la, use f(x))",
-                a,
-            ));
+        let (x, y) = match (x, y) {
+            (Obj::Array(x), Obj::Array(y)) => (x, y),
+            (Obj::Array(_), o) => return Err(nao_e_array(&o, "operando", b)),
+            (o, _) => return Err(nao_e_array(&o, "operando", a)),
         };
         if op == Op::Add && (matches!(x, Value::Char(_)) || matches!(y, Value::Char(_))) {
             return soma_de_textos(&x, &y, a);
@@ -957,18 +1196,61 @@ impl Interpretador {
             };
             return subsref(v, &idx).map(Obj::Array).map_err(|e| de_runtime(e, n));
         }
-        let v = match self.avalia(base)? {
-            Obj::Array(v) => v,
-            _ => {
-                return Err(erro_em(
-                    "chimalab:execucao:indexarFuncao",
-                    "funções se chamam com parênteses: f(x)",
-                    n,
-                ));
+        // Lista numa variável: também sem copiar a lista inteira.
+        if let Expr::Ident(nome) = &base.expr
+            && let Some(Obj::Lista(l)) = self.le(nome)
+        {
+            let dims = l.dims().to_vec();
+            let idx = self.indices(&dims, args)?;
+            let elemento = e_elemento(&idx, args);
+            let Some(Obj::Lista(l)) = self.le(nome) else {
+                unreachable!("os subscritos não alteram o quadro atual")
+            };
+            return le_lista(l, &idx, elemento, n);
+        }
+        match self.avalia(base)? {
+            Obj::Array(v) => {
+                let idx = self.indices(v.dims(), args)?;
+                subsref(&v, &idx).map(Obj::Array).map_err(|e| de_runtime(e, n))
             }
+            Obj::Lista(l) => {
+                let idx = self.indices(l.dims(), args)?;
+                le_lista(&l, &idx, e_elemento(&idx, args), n)
+            }
+            Obj::Registro(r) => {
+                let nome = self.nome_de_campo(args, n)?;
+                campo_de(&r, &nome, n)
+            }
+            _ => Err(erro_em(
+                "chimalab:execucao:indexarFuncao",
+                "funções se chamam com parênteses: f(x)",
+                n,
+            )),
+        }
+    }
+
+    /// O texto de `r["campo"]`.
+    fn nome_de_campo(&mut self, args: &[Node], n: &Node) -> Result<String, ErroExec> {
+        let [a] = args else {
+            return Err(erro_em(
+                "chimalab:execucao:argumentos",
+                "um registro se indexa por um texto: r[\"campo\"]",
+                n,
+            ));
         };
-        let idx = self.indices(v.dims(), args)?;
-        subsref(&v, &idx).map(Obj::Array).map_err(|e| de_runtime(e, n))
+        match self.avalia(a)? {
+            Obj::Array(Value::Char(t)) if t.dims().len() == 2 && t.dims()[0] <= 1 => {
+                Ok(t.as_slice().iter().collect())
+            }
+            o => Err(erro_em(
+                "chimalab:execucao:argumentos",
+                format!(
+                    "um registro se indexa por um texto (r[\"campo\"]), veio {}",
+                    o.tipo()
+                ),
+                a,
+            )),
+        }
     }
 
     /// Saídas de uma expressão (chamadas podem dar várias; o resto dá uma).
@@ -978,17 +1260,18 @@ impl Interpretador {
         };
         let f = match &alvo.expr {
             Expr::Ident(nome) => match self.nome(nome, alvo)? {
-                Obj::Array(_) => {
+                o if !o.e_funcao() => {
+                    let tipo = o.tipo();
                     return Err(erro_em(
                         "chimalab:execucao:chamarArray",
-                        format!("`{nome}` é um array: para indexar, use {nome}[…]"),
+                        format!("`{nome}` é {tipo}: para indexar, use {nome}[…]"),
                         n,
                     ));
                 }
                 f => f,
             },
             _ => match self.avalia(alvo)? {
-                Obj::Array(_) => {
+                o if !o.e_funcao() => {
                     return Err(erro_em(
                         "chimalab:execucao:chamarArray",
                         "só funções se chamam com parênteses; arrays se indexam com colchetes",
@@ -1001,6 +1284,10 @@ impl Interpretador {
         let mut pos = Vec::new();
         let mut nomeados: Vec<(String, Obj)> = Vec::new();
         for Arg { name, value } in args {
+            if name.is_none() {
+                self.elementos(value, &mut pos)?;
+                continue;
+            }
             let v = self.avalia(value)?;
             match name {
                 Some(nm) => {
@@ -1013,7 +1300,7 @@ impl Interpretador {
                     }
                     nomeados.push((nm.clone(), v));
                 }
-                None => pos.push(v),
+                None => unreachable!("posicionais tratados acima"),
             }
         }
         self.chama(&f, pos, nomeados, nargout, n)
@@ -1075,7 +1362,14 @@ impl Interpretador {
                 let faltam = liga(&mut q, &fd.params, pos, nomeados, n, &fd.nome)?;
                 (q, Execucao::Def(fd.clone(), faltam))
             }
-            Obj::Embutida(_) | Obj::Array(_) => unreachable!("tratados antes"),
+            Obj::Embutida(_) => unreachable!("tratada antes"),
+            o => {
+                return Err(erro_em(
+                    "chimalab:execucao:chamarArray",
+                    format!("só funções se chamam; isto é {}", o.tipo()),
+                    n,
+                ));
+            }
         };
         self.chamadas += 1;
         self.quadros.push(quadro);
@@ -1335,7 +1629,9 @@ fn variaveis_livres(n: &Node, ligados: &HashSet<String>, out: &mut HashSet<Strin
         Expr::Call(a, args) => std::iter::once(&**a)
             .chain(args.iter().map(|x| &x.value))
             .collect(),
-        Expr::Matrix(l) => l.iter().flatten().collect(),
+        Expr::Matrix(l) | Expr::Lista(l) => l.iter().flatten().collect(),
+        Expr::Registro(campos) => campos.iter().map(|(_, x)| x).collect(),
+        Expr::Espalha(a) => vec![a],
         Expr::FStr(segs) => segs
             .iter()
             .filter_map(|s| match s {
@@ -1386,4 +1682,263 @@ fn soma_de_textos(x: &Value, y: &Value, n: &Node) -> Result<Value, ErroExec> {
     let v: Vec<char> = a.as_slice().iter().chain(b.as_slice()).copied().collect();
     let k = v.len();
     Ok(Value::Char(NdArray::from_shape_vec(&[1, k], v).expect("forma")))
+}
+
+/// `x...`: os elementos de uma lista, ou os de um array (cada um 1×1), em ordem de coluna.
+fn espalha_em(v: Obj, n: &Node, out: &mut Vec<Obj>) -> Result<(), ErroExec> {
+    match v {
+        Obj::Lista(l) => {
+            out.extend(l.into_vec());
+            Ok(())
+        }
+        Obj::Array(a) => {
+            for k in 1..=a.numel() {
+                let x = subsref(&a, &[Index::Scalar(k)]).map_err(|e| de_runtime(e, n))?;
+                out.push(Obj::Array(x));
+            }
+            Ok(())
+        }
+        o => Err(erro_em(
+            "chimalab:execucao:argumentos",
+            format!("`...` espalha listas e arrays, veio {}", o.tipo()),
+            n,
+        )),
+    }
+}
+
+/// O índice pede um elemento (e não uma sublista): todos os subscritos escalares, nenhum
+/// escrito como intervalo ou matriz literal (`c[2:2]` e `c[[2]]` são sublistas).
+fn e_elemento(idx: &[Index], args: &[Node]) -> bool {
+    idx.iter().all(|i| matches!(i, Index::Scalar(_)))
+        && args
+            .iter()
+            .all(|a| !matches!(a.expr, Expr::Range { .. } | Expr::Matrix(_)))
+}
+
+fn le_lista(l: &NdArray<Obj>, idx: &[Index], elemento: bool, n: &Node) -> Result<Obj, ErroExec> {
+    let sub = crate::index::seleciona(l, idx).map_err(|e| de_runtime(e, n))?;
+    if elemento {
+        Ok(sub.into_vec().pop().expect("um elemento"))
+    } else {
+        Ok(Obj::Lista(sub))
+    }
+}
+
+/// Campo `nome` de `r`, ou o erro com a sugestão do campo mais próximo.
+fn campo_de(r: &Registro, nome: &str, n: &Node) -> Result<Obj, ErroExec> {
+    if let Some(v) = r.campo(nome) {
+        return Ok(v.clone());
+    }
+    let limite = if nome.chars().count() <= 4 { 1 } else { 2 };
+    let sugestao = r
+        .campos()
+        .iter()
+        .map(|(c, _)| (distancia(nome, c), c))
+        .filter(|(d, _)| *d <= limite)
+        .min_by_key(|(d, _)| *d)
+        .map_or(String::new(), |(_, c)| format!("; você quis dizer `{c}`?"));
+    let existentes: Vec<&str> = r.campos().iter().map(|(c, _)| c.as_str()).collect();
+    Err(erro_em(
+        "chimalab:execucao:campoAusente",
+        format!(
+            "o registro não tem o campo `{nome}`{sugestao} (campos: {})",
+            if existentes.is_empty() {
+                "nenhum".to_string()
+            } else {
+                existentes.join(", ")
+            }
+        ),
+        n,
+    ))
+}
+
+/// `o.campo`: campo de registro; numa lista, a lista dos campos de cada elemento; nos arrays,
+/// `.T` e `.H` são as transpostas.
+fn membro(o: Obj, campo: &str, n: &Node) -> Result<Obj, ErroExec> {
+    match o {
+        Obj::Registro(r) => campo_de(&r, campo, n),
+        Obj::Lista(l) => {
+            let dims = l.dims().to_vec();
+            let itens = l
+                .into_vec()
+                .into_iter()
+                .map(|x| match x {
+                    Obj::Registro(r) => campo_de(&r, campo, n),
+                    o => Err(erro_em(
+                        "chimalab:execucao:campoAusente",
+                        format!(
+                            "`.{campo}` numa lista pede registros em todos os elementos; um deles é {}",
+                            o.tipo()
+                        ),
+                        n,
+                    )),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Obj::Lista(NdArray::from_shape_vec(&dims, itens).expect("forma")))
+        }
+        Obj::Array(v) => match campo {
+            "T" => transpose(&v, false).map(Obj::Array).map_err(|e| de_runtime(e, n)),
+            "H" => transpose(&v, true).map(Obj::Array).map_err(|e| de_runtime(e, n)),
+            _ => Err(erro_em(
+                "chimalab:execucao:campoAusente",
+                format!("`.{campo}`: só registros têm campos (arrays têm `.T` e `.H`)"),
+                n,
+            )),
+        },
+        _ => Err(erro_em(
+            "chimalab:execucao:campoAusente",
+            format!("`.{campo}`: só registros têm campos, e isto é uma função"),
+            n,
+        )),
+    }
+}
+
+/// O valor no fim do caminho `passos` a partir de `o`, se existir (só leitura).
+fn navega<'a>(o: &'a Obj, passos: &[Passo]) -> Option<&'a Obj> {
+    let Some((p, resto)) = passos.split_first() else {
+        return Some(o);
+    };
+    let filho = match (o, p) {
+        (Obj::Registro(r), Passo::Campo(c)) => r.campo(c)?,
+        (Obj::Lista(l), Passo::Indice(idx, true)) => {
+            let dims = l.dims();
+            // Posição linear dos subscritos escalares (dobrando as dimensões finais).
+            let k = idx.len();
+            let mut lin = 0usize;
+            let mut passo = 1usize;
+            for (d, ix) in idx.iter().enumerate() {
+                let Index::Scalar(i) = ix else { return None };
+                let tam = if d + 1 == k {
+                    dims.get(d..)
+                        .map_or(1, |r| r.iter().product::<usize>().max(usize::from(r.is_empty())))
+                } else {
+                    dims.get(d).copied().unwrap_or(1)
+                };
+                if *i == 0 || *i > tam {
+                    return None;
+                }
+                lin += (i - 1) * passo;
+                passo *= tam;
+            }
+            l.as_slice().get(lin)?
+        }
+        _ => return None,
+    };
+    navega(filho, resto)
+}
+
+/// Define `v` no fim do caminho `passos` dentro de `o`, criando o que faltar: campo novo num
+/// registro, elemento novo numa lista; um array vazio vira registro (diante de `.campo`) ou
+/// lista (quando recebe o que não é array).
+fn define(o: &mut Obj, passos: &[Passo], v: Obj, n: &Node) -> Result<(), ErroExec> {
+    let Some((p, resto)) = passos.split_first() else {
+        *o = v;
+        return Ok(());
+    };
+    let vazio_array = matches!(o, Obj::Array(a) if a.numel() == 0);
+    match p {
+        Passo::Campo(c) => {
+            if vazio_array {
+                *o = Obj::Registro(Registro::new());
+            }
+            let Obj::Registro(r) = o else {
+                return Err(erro_em(
+                    "chimalab:execucao:campoAusente",
+                    format!("`.{c} = …` só vale em registros; o valor é {}", o.tipo()),
+                    n,
+                ));
+            };
+            if resto.is_empty() {
+                r.define(c, v);
+                return Ok(());
+            }
+            let mut filho = r.campo(c).cloned().unwrap_or_else(vazio);
+            define(&mut filho, resto, v, n)?;
+            r.define(c, filho);
+            Ok(())
+        }
+        Passo::Indice(idx, elemento) => {
+            let para_lista = vazio_array && (!resto.is_empty() || !matches!(v, Obj::Array(_)));
+            if para_lista {
+                *o = Obj::Lista(NdArray::from_shape_vec(&[0, 0], Vec::new()).expect("forma"));
+            }
+            match o {
+                Obj::Array(a) => {
+                    let Obj::Array(rhs) = v else {
+                        let id = if v.e_funcao() {
+                            "chimalab:execucao:funcaoComoValor"
+                        } else {
+                            "chimalab:execucao:esperavaArray"
+                        };
+                        return Err(erro_em(
+                            id,
+                            format!("um array numérico não guarda {}; use uma lista {{…}}", v.tipo()),
+                            n,
+                        ));
+                    };
+                    if !resto.is_empty() {
+                        return Err(erro_em(
+                            "chimalab:execucao:naoSuportado",
+                            "elementos de um array numérico não têm campos nem índices próprios",
+                            n,
+                        ));
+                    }
+                    verifica_tamanho(&tamanho_apos(a.dims(), idx)).map_err(|e| de_runtime(e, n))?;
+                    let apaga = rhs.dims() == [0, 0] && matches!(rhs, Value::Double(_));
+                    if apaga {
+                        subsdelete(a, idx)
+                    } else {
+                        subsasgn(a, idx, &rhs)
+                    }
+                    .map_err(|e| de_runtime(e, n))
+                }
+                Obj::Lista(l) => {
+                    verifica_tamanho(&tamanho_apos(l.dims(), idx)).map_err(|e| de_runtime(e, n))?;
+                    if *elemento {
+                        let mut filho = if resto.is_empty() {
+                            vazio()
+                        } else {
+                            crate::index::seleciona(l, idx)
+                                .ok()
+                                .and_then(|s| s.into_vec().pop())
+                                .unwrap_or_else(vazio)
+                        };
+                        define(&mut filho, resto, v, n)?;
+                        let um = NdArray::from_shape_vec(&[1, 1], vec![filho]).expect("forma");
+                        return crate::index::atribui_elementos(l, idx, &um, vazio())
+                            .map_err(|e| de_runtime(e, n));
+                    }
+                    if !resto.is_empty() {
+                        return Err(erro_em(
+                            "chimalab:execucao:argumentos",
+                            "depois de uma sublista vem um índice de elemento, não `.campo` nem outro índice",
+                            n,
+                        ));
+                    }
+                    match v {
+                        Obj::Lista(r) if r.numel() == 0 => {
+                            crate::index::apaga_elementos(l, idx).map_err(|e| de_runtime(e, n))
+                        }
+                        Obj::Lista(r) => {
+                            crate::index::atribui_elementos(l, idx, &r, vazio()).map_err(|e| de_runtime(e, n))
+                        }
+                        o => Err(erro_em(
+                            "chimalab:execucao:argumentos",
+                            format!(
+                                "para atribuir a vários elementos de uma lista, use uma lista à direita (veio {})",
+                                o.tipo()
+                            ),
+                            n,
+                        )),
+                    }
+                }
+                Obj::Registro(_) => unreachable!("índice de registro vira campo ao resolver"),
+                _ => Err(erro_em(
+                    "chimalab:execucao:funcaoComoValor",
+                    "uma função não recebe atribuição indexada (não é um array)",
+                    n,
+                )),
+            }
+        }
+    }
 }

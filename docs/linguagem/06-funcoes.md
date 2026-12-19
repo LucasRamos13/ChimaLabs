@@ -103,7 +103,22 @@ Um texto é um vetor linha de caracteres, com um caractere Unicode por elemento.
 | `startswith(s, p)`, `endswith(s, p)`, `contains(s, p)` | lógico: `s` começa, termina ou contém `p` (o texto vazio está em todo texto) |
 | `str2double(s)` | número escrito em `s` (decimal com sinal e expoente, `Inf`, `NaN`, com espaços nas pontas); texto que não é um número dá NaN |
 
-Os argumentos são textos de uma linha (`chimalab:execucao:argumentos` para outra classe, `chimalab:runtime:dimensoesIncompativeis` para matriz de caracteres). `split` e `join` vêm com as listas de textos (resposta 55).
+| `split(s)`, `split(s, sep)` | lista dos pedaços: sem `sep`, separa nos blocos de espaço em branco e ignora as pontas; com `sep`, separa em cada ocorrência e mantém os pedaços vazios (`split("a,,b", ",")` tem 3); `sep` vazio é erro |
+| `join(lista, sep)`, `join(lista)` | os textos da lista unidos por `sep` (vazio se omitido); `join(split(s, sep), sep)` é `s` |
+
+Os argumentos são textos de uma linha (`chimalab:execucao:argumentos` para outra classe, `chimalab:runtime:dimensoesIncompativeis` para matriz de caracteres).
+
+## 6.4.4 Listas e registros
+Ver §4.9. `numel`, `size`, `length`, `ndims` e `isempty` valem para listas (pela forma) e registros (1×1); `class` dá `"list"` e `"record"`.
+
+| Função | Resultado |
+|---|---|
+| `record(nome=valor, …)` | registro com os campos dados, na ordem escrita (o mesmo que `{nome = valor, …}`) |
+| `fields(r)` | lista com os nomes dos campos, na ordem de criação |
+| `isfield(r, "c")`, `isfield(r, {"a", "b"})` | lógico: o campo existe (falso se `r` não for registro); com uma lista, um lógico por nome |
+| `rmfield(r, "c")`, `rmfield(r, {"a", "b"})` | cópia de `r` sem os campos; campo ausente é erro `chimalab:execucao:campoAusente` |
+| `islist(x)`, `isrecord(x)` | lógico: `x` é lista; `x` é registro |
+| `isequal(a, b, …)` | também com listas (mesma forma, elementos iguais) e registros (mesmos campos em qualquer ordem, valores iguais) |
 
 ## 6.5 Classes
 `double single logical char int8 int16 int32 int64 uint8 uint16 uint32 uint64` convertem com as regras da §4.2 (arredondamento do meio para longe de zero, saturação).

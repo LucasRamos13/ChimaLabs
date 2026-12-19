@@ -19,6 +19,8 @@ pub const NOMES: &[&str] = &[
     "endswith",
     "contains",
     "str2double",
+    "split",
+    "join",
 ];
 
 /// `true` se `nome` é deste módulo.
@@ -101,12 +103,18 @@ fn para_numero(s: &str) -> f64 {
 
 /// Chama a função `nome` (já conferida com [`atende`]).
 pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, ErroExec> {
-    let k = match nome {
-        "replace" => 3,
-        "startswith" | "endswith" | "contains" => 2,
-        _ => 1,
+    let (min, max) = match nome {
+        "replace" => (3, 3),
+        "startswith" | "endswith" | "contains" => (2, 2),
+        "split" | "join" => (1, 2),
+        _ => (1, 1),
     };
-    if pos.len() != k {
+    if pos.len() < min || pos.len() > max {
+        let k = if min == max {
+            min.to_string()
+        } else {
+            format!("{min} ou {max}")
+        };
         return Err(err(
             format!("`{nome}` aceita {k} argumento(s), recebeu {}", pos.len()),
             n,
@@ -155,6 +163,60 @@ pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, Erro
                 "endswith" => s.ends_with(&p),
                 _ => acha(&s, &p, 0).is_some(),
             })
+        }
+        "split" => {
+            let s = texto(nome, &pos[0], "o texto", n)?;
+            let partes: Vec<Vec<char>> = match pos.get(1) {
+                // Sem separador: blocos de espaço em branco separam e as pontas não contam.
+                None => s
+                    .split(|c| c.is_whitespace())
+                    .filter(|p| !p.is_empty())
+                    .map(<[char]>::to_vec)
+                    .collect(),
+                Some(o) => {
+                    let sep = texto(nome, o, "o separador", n)?;
+                    if sep.is_empty() {
+                        return Err(err("o separador de `split` não pode ser vazio", n));
+                    }
+                    let mut out = Vec::new();
+                    let mut i = 0;
+                    while let Some(j) = acha(&s, &sep, i) {
+                        out.push(s[i..j].to_vec());
+                        i = j + sep.len();
+                    }
+                    out.push(s[i..].to_vec());
+                    out
+                }
+            };
+            return Ok(vec![Obj::lista(
+                partes.into_iter().map(|p| Obj::Array(linha(p))).collect(),
+            )]);
+        }
+        "join" => {
+            let Obj::Lista(l) = &pos[0] else {
+                return Err(err(
+                    format!(
+                        "o primeiro argumento de `join` é uma lista de textos, veio {}",
+                        match &pos[0] {
+                            Obj::Array(v) => v.class().name(),
+                            o => o.tipo(),
+                        }
+                    ),
+                    n,
+                ));
+            };
+            let sep = match pos.get(1) {
+                Some(o) => texto(nome, o, "o separador", n)?,
+                None => Vec::new(),
+            };
+            let mut out = Vec::new();
+            for (k, x) in l.as_slice().iter().enumerate() {
+                if k > 0 {
+                    out.extend_from_slice(&sep);
+                }
+                out.extend(texto(nome, x, &format!("o elemento {}", k + 1), n)?);
+            }
+            linha(out)
         }
         _ => {
             let s: String = texto(nome, &pos[0], "o argumento", n)?.into_iter().collect();

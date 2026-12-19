@@ -44,3 +44,32 @@ Nas operações elemento a elemento, dimensões iguais ou unitárias se combinam
 - Base 1. Formas: subscrito `A[i, j]`, linear `A[k]`, lógica (máscara), intervalo e `:` (tudo).
 - Atribuir fora dos limites cresce o array, preenchendo com o zero da classe; a atribuição linear só cresce vetores. Atribuir vazio remove elementos.
 - Índice zero é erro, com mensagem que lembra a base 1.
+
+## 4.9 Listas e registros (DT-41)
+Listas guardam valores quaisquer (números, textos, funções, outras listas, registros); registros guardam campos com nome. Os dois têm semântica de valor: `b = a` copia.
+
+```
+>> c = {1, "dois", [3 4]}
+c = lista 1×3
+  [1] 1
+  [2] "dois"
+  [3] 1×2 double
+>> c[2]
+ans = "dois"
+>> p = {nome = "Ana", idade = 30};
+>> p.idade += 1;
+>> p
+p = registro
+  nome: "Ana"
+  idade: 31
+```
+
+- **Literais:** `{a, b, c}` é uma lista linha; `;` separa linhas (`{1, 2; 3, 4}` é 2×2); quebras de linha dentro das chaves não separam nada (a lista pode ocupar várias linhas, com vírgula no fim). `{}` é a lista vazia. `{nome = valor, …}` é um registro; misturar campos e elementos é erro `chimalab:sintaxe:listaMisturada`, e campo repetido, `chimalab:sintaxe:campoRepetido`.
+- **Índices:** um índice só. Subscritos escalares dão o **elemento** (`c[2]`, `c[end]`, `c[i, j]`); intervalos, vetores e lógicos dão uma **sublista** (`c[2:3]`, `c[[1 3]]`, `c[mascara]`). Um intervalo ou uma matriz escritos no índice sempre dão sublista, mesmo com um elemento (`c[2:2]`, `c[[2]]`).
+- **Atribuição:** `c[2] = x` troca o elemento (x pode ser qualquer valor); `c[end + 1] = x` acrescenta, e uma lacuna é preenchida com `[]`; `c[2:3] = {x, y}` troca vários; `c[2:3] = {}` apaga. Atribuir a um índice de uma variável nova ou de `[]` um valor que não é array cria uma lista.
+- **Campos:** `p.nome` lê; `p.nome = x` altera ou cria (numa variável nova ou em `[]`, cria o registro); `p.a.b = 1` cria os registros intermediários. `p["nome"]` usa um texto como nome do campo. Campo ausente é erro `chimalab:execucao:campoAusente`, com a sugestão do mais próximo. Num registro, `.T` e `.H` são campos comuns.
+- **Listas de registros:** `ps[2].nome` lê ou altera um elemento; `ps.nome` dá a lista dos campos de todos os elementos.
+- **Espalhamento `...`:** `f(c...)` passa os elementos como argumentos; `{c..., x}` e `[c...]` os põem num literal (`[ps.idade...]` concatena os campos numa matriz). Um array também se espalha, elemento a elemento. Nada se expande sem o `...`.
+- **Desempacotamento:** `a, b = c` com uma lista de exatamente dois elementos (`chimalab:execucao:desempacotamento` se o número não bater).
+- `for x in c:` percorre os elementos (em ordem de coluna).
+- Operações aritméticas e condições pedem arrays (`chimalab:execucao:esperavaArray`); uma lista se chama com colchetes, não com parênteses (`chimalab:execucao:chamarArray`).

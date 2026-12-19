@@ -216,7 +216,75 @@ pub fn corpo(o: &Obj) -> String {
                 .join("\n")
         }
         Obj::Array(v) => corpo_array(v, "").join("\n"),
+        Obj::Lista(_) | Obj::Registro(_) => corpo_conteiner(o).join("\n"),
         f => descreve_funcao(f),
+    }
+}
+
+/// Resumo de um valor numa linha (elementos de listas e campos de registros): escalares e
+/// textos por extenso; o resto pela forma e classe.
+pub fn resumo(o: &Obj) -> String {
+    match o {
+        Obj::Array(v) => {
+            let d = v.dims();
+            let texto = matches!(v, Value::Char(_)) && d.len() == 2 && d[0] <= 1;
+            if v.numel() == 1 || texto || v.numel() == 0 {
+                corpo_array(v, "").join(" ")
+            } else {
+                let classe = if v.is_complex() {
+                    "double complexo".to_string()
+                } else {
+                    v.class().name().to_string()
+                };
+                format!("{} {classe}", tamanho(d))
+            }
+        }
+        Obj::Lista(l) => format!("lista {}", tamanho(l.dims())),
+        Obj::Registro(r) => {
+            let nomes: Vec<&str> = r.campos().iter().map(|(c, _)| c.as_str()).collect();
+            format!("registro ({})", nomes.join(", "))
+        }
+        f => descreve_funcao(f),
+    }
+}
+
+/// Linhas de uma lista (cabeçalho e um elemento por linha) ou de um registro (um campo por
+/// linha, na ordem de criação). Listas grandes mostram os 3 primeiros e os 3 últimos.
+fn corpo_conteiner(o: &Obj) -> Vec<String> {
+    match o {
+        Obj::Lista(l) => {
+            let d = l.dims();
+            let mut out = vec![format!("lista {}", tamanho(d))];
+            let n = l.numel();
+            let vetor = d.len() == 2 && (d[0] == 1 || d[1] == 1);
+            for k in mostrados(n, n > LIMITE_EXIBICAO.min(20)) {
+                let Some(k) = k else {
+                    out.push("  ⋮".into());
+                    continue;
+                };
+                let rotulo = if vetor {
+                    format!("[{}]", k + 1)
+                } else {
+                    let sub = l.subscripts(k);
+                    let s: Vec<String> = sub.iter().map(|i| (i + 1).to_string()).collect();
+                    format!("[{}]", s.join(", "))
+                };
+                out.push(format!("  {rotulo} {}", resumo(&l.as_slice()[k])));
+            }
+            out
+        }
+        Obj::Registro(r) => {
+            let mut out = vec![if r.campos().is_empty() {
+                "registro sem campos".to_string()
+            } else {
+                "registro".to_string()
+            }];
+            for (c, v) in r.campos() {
+                out.push(format!("  {c}: {}", resumo(v)));
+            }
+            out
+        }
+        _ => unreachable!("só contêineres"),
     }
 }
 
@@ -235,7 +303,7 @@ fn descreve_funcao(o: &Obj) -> String {
             format!("função {}({})", f.nome, ps.join(", "))
         }
         Obj::Embutida(n) => format!("função embutida {n}"),
-        Obj::Array(_) => unreachable!("só funções"),
+        Obj::Array(_) | Obj::Lista(_) | Obj::Registro(_) => unreachable!("só funções"),
     }
 }
 
@@ -297,6 +365,7 @@ fn corpo_array(v: &Value, recuo: &str) -> Vec<String> {
 pub fn com_nome(nome: &str, o: &Obj) -> String {
     let linhas = match o {
         Obj::Array(v) => corpo_array(v, ""),
+        Obj::Lista(_) | Obj::Registro(_) => corpo_conteiner(o),
         f => vec![descreve_funcao(f)],
     };
     let mut t = format!("{nome} = {}", linhas[0]);
@@ -397,8 +466,10 @@ fn alinha(s: String, sp: &Spec, padrao: char) -> String {
 
 /// Texto de um valor dentro de uma f-string, com o formato opcional.
 pub fn em_fstring(o: &Obj, formato: Option<&str>) -> Result<String, String> {
-    let Obj::Array(v) = o else {
-        return Ok(descreve_funcao(o));
+    let v = match o {
+        Obj::Array(v) => v,
+        Obj::Lista(_) | Obj::Registro(_) => return Ok(resumo(o)),
+        f => return Ok(descreve_funcao(f)),
     };
     let sp = le_spec(formato.unwrap_or(""))?;
     if let Value::Char(a) = v {

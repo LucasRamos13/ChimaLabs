@@ -374,7 +374,7 @@
    "restricoes_tecnicas": "",
    "estrategia": "",
    "servico_externo": false,
-   "status_forcado": null,
+   "status_forcado": "EM DESENVOLVIMENTO",
    "confianca_forcada": null,
    "fase": null
   },

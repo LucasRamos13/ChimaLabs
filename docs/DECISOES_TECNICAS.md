@@ -570,7 +570,7 @@ Pergunta 55: que sintaxe dar aos contêineres heterogêneos (F009), aos dicioná
 
 **Decisão.**
 1. **Listas** (F009, o papel das células): literal `{1, "a", [1 2]}`; `{}` é a lista vazia; `;` separa linhas (`{1, 2; 3, 4}` é 2×2), como nas matrizes. São arrays de valores quaisquer, com forma, base 1, `end`, `:` e índices lógicos.
-   - **Um só índice, como no Julia:** `c[2]` (escalar) devolve o elemento; `c[2:3]`, `c[[1 3]]` ou um lógico devolvem uma sublista. Não existe a dupla chaves/parênteses.
+   - **Um só índice, como no Julia:** `c[2]` (escalar) devolve o elemento; `c[2:3]`, `c[[1 3]]` ou um lógico devolvem uma sublista. Não existe a dupla chaves/parênteses. Como aqui `2:2` e `2` são o mesmo valor 1×1, a regra olha também a escrita: intervalo ou matriz literais no índice dão sempre sublista (`c[2:2]`, `c[[2]]`); um vetor calculado com um só elemento dá o elemento (para uma sublista garantida, use um lógico). Decidido na implementação, 2026-12-19.
    - `c[2] = x` troca o elemento; `c[end + 1] = x` acrescenta; `c[2:3] = {}` apaga.
    - `for x in c:` percorre os **elementos** (não sublistas 1×1).
 2. **Registros** (o papel das estruturas): literal `{nome = "Ana", idade = 30}`, ou `record(nome="Ana", idade=30)`. Uma lista entre chaves ou é toda de `nome = valor` (registro) ou não tem nenhum (lista); misturar é erro de sintaxe.

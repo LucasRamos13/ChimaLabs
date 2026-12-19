@@ -149,7 +149,7 @@ O sistema deve oferecer: Bloco declarativo de argumentos com tamanho, classe, fu
   - CA2: Valor padrão aplicado quando omitido
   - CA3: Mensagem identifica posição do argumento
 
-### RF-009 — Arrays de células e estruturas (origem: F009, status PLANEJADA)
+### RF-009 — Arrays de células e estruturas (origem: F009, status EM DESENVOLVIMENTO)
 
 O sistema deve oferecer: Containers heterogêneos (cell) e registros com campos nomeados (struct), incluindo arrays de structs, campos dinâmicos, listas separadas por vírgula.
 

@@ -155,6 +155,12 @@ pub enum Expr {
     Matrix(Vec<Vec<Node>>),
     /// Função anônima `x -> corpo` ou `(x, y) -> corpo`.
     Lambda(Vec<String>, Box<Node>),
+    /// Literal de lista `{a, b; c, d}` (DT-41): linhas de elementos.
+    Lista(Vec<Vec<Node>>),
+    /// Literal de registro `{nome = valor, …}` (DT-41), na ordem escrita.
+    Registro(Vec<(String, Node)>),
+    /// Espalhamento `x...` (DT-41): só como argumento de chamada ou elemento de matriz ou lista.
+    Espalha(Box<Node>),
 }
 
 /// Expressão com posição (linha e coluna, 1-based).
@@ -212,6 +218,10 @@ pub enum SyntaxErrorKind {
     DefaultCaseNotLast,
     /// Aninhamento além de [`MAX_ANINHAMENTO`] níveis (protege a pilha).
     NestingTooDeep,
+    /// Literal entre chaves com campos `nome = valor` e elementos soltos ao mesmo tempo.
+    MixedList,
+    /// Campo repetido num literal de registro.
+    DuplicateField(String),
 }
 
 /// Erro de sintaxe com posição.
@@ -247,6 +257,8 @@ impl SyntaxError {
             SyntaxErrorKind::DuplicateParam(_) => "chimalab:sintaxe:parametroRepetido",
             SyntaxErrorKind::DefaultCaseNotLast => "chimalab:sintaxe:casoPadraoNaoUltimo",
             SyntaxErrorKind::NestingTooDeep => "chimalab:sintaxe:aninhamentoProfundo",
+            SyntaxErrorKind::MixedList => "chimalab:sintaxe:listaMisturada",
+            SyntaxErrorKind::DuplicateField(_) => "chimalab:sintaxe:campoRepetido",
         }
     }
 }
@@ -295,6 +307,12 @@ impl fmt::Display for SyntaxError {
             SyntaxErrorKind::NestingTooDeep => {
                 format!("mais de {MAX_ANINHAMENTO} níveis de aninhamento; divida a expressão ou o bloco")
             }
+            SyntaxErrorKind::MixedList => {
+                "um literal entre chaves é um registro (só `nome = valor`) ou uma lista (sem `=`), \
+                 não os dois"
+                    .into()
+            }
+            SyntaxErrorKind::DuplicateField(n) => format!("campo `{n}` repetido no registro"),
             SyntaxErrorKind::Lex(_) => unreachable!(),
         };
         write!(f, "linha {}, coluna {}: {msg}", self.line, self.col)
@@ -821,9 +839,10 @@ impl Parser {
                         col: t.col,
                     });
                 }
+                let value = self.expr()?;
                 out.push(Arg {
                     name: None,
-                    value: self.expr()?,
+                    value: self.espalha(value),
                 });
             }
             if self.is_op(Op::Comma) {
@@ -865,7 +884,8 @@ impl Parser {
             if !linha.is_empty() && !matches!(self.toks[self.i - 1].tok, Tok::Op(Op::Comma)) {
                 so_virgulas = false;
             }
-            linha.push(self.expr()?);
+            let e = self.expr()?;
+            linha.push(self.espalha(e));
         }
         if !linha.is_empty() {
             linhas.push(linha);
@@ -884,6 +904,81 @@ impl Parser {
         Ok(node(Expr::Matrix(linhas), abre))
     }
 
+    /// `e...` se vier o espalhamento logo depois do elemento.
+    fn espalha(&mut self, e: Node) -> Node {
+        if self.is_op(Op::Ellipsis) {
+            self.next();
+            let (line, col) = (e.line, e.col);
+            Node {
+                expr: Expr::Espalha(Box::new(e)),
+                line,
+                col,
+            }
+        } else {
+            e
+        }
+    }
+
+    /// Literal entre chaves (DT-41): registro `{a = 1, b = 2}` ou lista `{1, 2; 3, 4}`. Quebras de
+    /// linha não separam nada (o léxico as ignora dentro de chaves); vírgula no fim é aceita.
+    fn chaves(&mut self, abre: &Token) -> Result<Node, SyntaxError> {
+        self.ctx.push(Ctx::Normal);
+        let campo =
+            |p: &Self| matches!(p.peek().tok, Tok::Ident(_)) && p.peek_at(1).tok == Tok::Op(Op::Assign);
+        let registro = campo(self);
+        let mut linhas: Vec<Vec<Node>> = vec![Vec::new()];
+        let mut campos: Vec<(String, Node)> = Vec::new();
+        loop {
+            if self.is_op(Op::RBrace) {
+                self.next();
+                break;
+            }
+            if !registro && self.is_op(Op::Semicolon) {
+                self.next();
+                linhas.push(Vec::new());
+                continue;
+            }
+            let t = self.peek().clone();
+            if campo(self) != registro {
+                self.ctx.pop();
+                return Err(self.err_at(SyntaxErrorKind::MixedList, &t));
+            }
+            if registro {
+                let Tok::Ident(nome) = self.next().tok else {
+                    unreachable!("conferido em `campo`")
+                };
+                self.next();
+                if is_keyword(&nome) {
+                    self.ctx.pop();
+                    return Err(self.err_at(SyntaxErrorKind::ReservedWord(nome), &t));
+                }
+                if campos.iter().any(|(n, _)| *n == nome) {
+                    self.ctx.pop();
+                    return Err(self.err_at(SyntaxErrorKind::DuplicateField(nome), &t));
+                }
+                let v = self.expr()?;
+                campos.push((nome, v));
+            } else {
+                let e = self.expr()?;
+                let e = self.espalha(e);
+                linhas.last_mut().expect("uma linha").push(e);
+            }
+            if self.is_op(Op::Comma) {
+                self.next();
+            } else if !self.is_op(Op::RBrace) && !(self.is_op(Op::Semicolon) && !registro) {
+                self.ctx.pop();
+                return Err(self.unexpected(if registro { "`,` ou `}`" } else { "`,`, `;` ou `}`" }));
+            }
+        }
+        self.ctx.pop();
+        if registro {
+            return Ok(node(Expr::Registro(campos), abre));
+        }
+        // Linhas vazias (`;` no fim ou `{}`) não contam.
+        linhas.retain(|l| !l.is_empty());
+        Ok(node(Expr::Lista(linhas), abre))
+    }
+
     fn primary(&mut self) -> Result<Node, SyntaxError> {
         let t = self.peek().clone();
         let consome = matches!(
@@ -893,7 +988,7 @@ impl Parser {
                 | Tok::Str(_)
                 | Tok::FStr(_)
                 | Tok::Ident(_)
-                | Tok::Op(Op::LParen | Op::LBracket)
+                | Tok::Op(Op::LParen | Op::LBracket | Op::LBrace)
         );
         if !consome {
             return Err(self.unexpected("uma expressão"));
@@ -929,6 +1024,7 @@ impl Parser {
                 return Ok(e);
             }
             Tok::Op(Op::LBracket) => return self.matrix(&t),
+            Tok::Op(Op::LBrace) => return self.chaves(&t),
             _ => unreachable!("filtrado acima"),
         };
         Ok(node(e, &t))
@@ -981,9 +1077,13 @@ fn fstring(partes: &[FPart]) -> Result<Vec<FSeg>, SyntaxError> {
 fn reposiciona(n: &mut Node, f: &dyn Fn(usize, usize) -> (usize, usize)) {
     (n.line, n.col) = f(n.line, n.col);
     match &mut n.expr {
-        Expr::Unary(_, a) | Expr::Transpose { expr: a, .. } | Expr::Member(a, _) | Expr::Lambda(_, a) => {
-            reposiciona(a, f)
-        }
+        Expr::Unary(_, a)
+        | Expr::Transpose { expr: a, .. }
+        | Expr::Member(a, _)
+        | Expr::Lambda(_, a)
+        | Expr::Espalha(a) => reposiciona(a, f),
+        Expr::Lista(linhas) => linhas.iter_mut().flatten().for_each(|x| reposiciona(x, f)),
+        Expr::Registro(campos) => campos.iter_mut().for_each(|(_, x)| reposiciona(x, f)),
         Expr::Binary(_, a, b) => {
             reposiciona(a, f);
             reposiciona(b, f);
@@ -1081,6 +1181,25 @@ impl fmt::Display for Node {
             Expr::Unary(UnOp::Plus, a) => write!(f, "(pos {a})"),
             Expr::Unary(UnOp::Not, a) => write!(f, "(not {a})"),
             Expr::Lambda(ps, corpo) => write!(f, "(-> ({}) {corpo})", ps.join(" ")),
+            Expr::Espalha(a) => write!(f, "(... {a})"),
+            Expr::Lista(linhas) => {
+                write!(f, "(lista")?;
+                for l in linhas {
+                    write!(f, " (")?;
+                    for (k, x) in l.iter().enumerate() {
+                        write!(f, "{}{x}", if k > 0 { " " } else { "" })?;
+                    }
+                    write!(f, ")")?;
+                }
+                write!(f, ")")
+            }
+            Expr::Registro(campos) => {
+                write!(f, "(registro")?;
+                for (n, x) in campos {
+                    write!(f, " ({n} {x})")?;
+                }
+                write!(f, ")")
+            }
             Expr::Binary(op, a, b) => write!(f, "({} {a} {b})", op.text()),
             Expr::Range {
                 start,
