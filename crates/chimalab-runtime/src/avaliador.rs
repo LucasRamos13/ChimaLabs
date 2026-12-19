@@ -299,9 +299,17 @@ impl Interpretador {
 
     /// Sinal de interrupção: outra thread (o tratador de Ctrl+C) o liga, e a execução para na
     /// próxima volta de laço ou chamada com `chimalab:execucao:interrompido`, preservando o
-    /// workspace.
+    /// workspace. Atender o pedido o desliga. O interpretador não o desliga ao começar: um
+    /// pedido feito antes vale para a execução seguinte, e quem liga o sinal fora de uma execução
+    /// é quem deve desligá-lo (zerar no começo perderia um Ctrl+C dado no mesmo instante).
     pub fn sinal_de_interrupcao(&self) -> Arc<AtomicBool> {
         self.interrupcao.clone()
+    }
+
+    /// Passa a usar `sinal` como sinal de interrupção (para ligar o tratador de Ctrl+C antes de
+    /// criar o interpretador, ou dividir um sinal entre execuções).
+    pub fn usa_sinal_de_interrupcao(&mut self, sinal: Arc<AtomicBool>) {
+        self.interrupcao = sinal;
     }
 
     fn verifica_interrupcao(&self, n: &Node) -> Result<(), ErroExec> {
@@ -358,8 +366,6 @@ impl Interpretador {
     fn executa_aqui(&mut self, src: &str, documento: bool) -> Resultado {
         self.saidas.clear();
         self.base_pilha = Self::marca_de_pilha();
-        // Um pedido feito antes de a execução começar (no prompt) não vale para ela.
-        self.interrupcao.store(false, Ordering::Relaxed);
         let erro = match parse_program(src) {
             Err(e) => Some(ErroExec::from(e)),
             Ok(mut prog) => {

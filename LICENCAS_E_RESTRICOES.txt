@@ -28,7 +28,7 @@ POLÍTICA DE LICENÇAS DO CHIMALAB
 ===============================================================================
 PARTE B — CHIMALAB
 ===============================================================================
-Estado: dependências de runtime ainda NÃO adicionadas (crates sem [dependencies]).
+Estado: as dependências já adicionadas estão marcadas APROVADA; as PROPOSTAS ainda não entraram.
 Ferramentas de build aprovadas e verificadas em 2026-11-17 estão marcadas APROVADA.
 Antes de adicionar cada uma: confirmar versão, licença no repositório upstream
 (arquivo LICENSE e Cargo.toml/package.json), dependências transitivas
@@ -38,6 +38,7 @@ Nome | Uso | Licença (a confirmar na adição) | Estado
 -----|-----|---------------------------------|-------
 Rust toolchain 1.100.0 (rustc, cargo, clippy, rustfmt) | linguagem do núcleo | MIT OR Apache-2.0 (LICENSE-* em share/doc/cargo, verificado) | APROVADA (ferramenta de build; não redistribuída)
 faer 0.24.4 (features std, rayon, linalg, sparse-linalg) | álgebra linear densa/esparsa | MIT (verificado: cargo info) ; transitivas verificadas por cargo-deny em 2026-11-17 e de novo em 2026-11-20 ao ligar sparse-linalg (DT-30), sem crates novos | APROVADA
+ctrlc 3.5.3 | Ctrl+C no executável chimalab (resposta 52.A) | MIT OR Apache-2.0 (verificado em 2026-12-19: LICENSE-MIT e LICENSE-APACHE no repositório Detegr/rust-ctrlc, manifesto "MIT/Apache-2.0"); transitivas por plataforma: nix 0.32.0 (MIT; Unix), windows-sys 0.61.2 (MIT OR Apache-2.0; Windows), dispatch2 0.3.1 (Zlib OR Apache-2.0 OR MIT), block2 0.6.2, objc2 0.6.5, objc2-encode 4.1.0 (MIT; só Apple); cargo deny ok. Versão de 2026-11-18 escolhida em vez da 3.5.4 (2026-12-04, recente demais); só no chimalab-cli | APROVADA
 OpenBLAS + LAPACK (opcional) | BLAS/LAPACK otimizado | BSD-3-Clause | PROPOSTA
 rustfft 6.4.1 | FFT | MIT OR Apache-2.0 (verificado; transitivas primal-check, strength_reduce, transpose, num-integer verificadas por cargo-deny em 2026-11-17) | APROVADA
 num-complex 0.4 / num-traits | aritmética | MIT OR Apache-2.0 (verificado por cargo-deny) | APROVADA

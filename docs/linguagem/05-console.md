@@ -15,6 +15,8 @@ Regras do primeiro avaliador (DT-39, 48.A; DT-40). Testes em `crates/chimalab-ru
 
 Instruções compostas (`if`, `for`, `def`…) não exibem nada por si; o que está dentro delas exibe conforme as regras acima. Um erro interrompe a execução, mas o que já foi feito permanece no workspace.
 
+**Ctrl+C:** durante uma execução, para o código na próxima volta de laço ou chamada de função, com o erro `chimalab:execucao:interrompido`; o workspace fica como estava naquele ponto. Se o código está numa conta longa de uma função embutida e não atende, um segundo Ctrl+C encerra o `chimalab` (código de saída 130). No prompt, Ctrl+C descarta o bloco que estava sendo digitado. Ctrl+D (fim da entrada) sai do console.
+
 ## 5.2 Números
 - Até **10 algarismos significativos** (7 em `single`), sem zeros à direita: `1/3` → `0.3333333333`, `0.1 + 0.2` → `0.3`.
 - Inteiros exatos abaixo de 10¹⁵ aparecem sem casa decimal: `2^40` → `1099511627776`.

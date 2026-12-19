@@ -1,14 +1,14 @@
 //! Laço do console (F001): entrada linha a linha, blocos fechados por linha em branco,
 //! workspace persistente, prompts e o executável.
 
-use std::io::Cursor;
+use std::io::{BufReader, Cursor, Read};
 use std::process::Command;
 
-use chimalab_cli::{CONTINUA, PROMPT, executa_programa, sessao};
+use chimalab_cli::{CONTINUA, Controle, PROMPT, Reacao, executa_programa, sessao};
 
 fn console(entrada: &str, prompts: bool) -> String {
     let mut saida = Vec::new();
-    sessao(Cursor::new(entrada), &mut saida, prompts).unwrap();
+    sessao(Cursor::new(entrada), &mut saida, prompts, &Controle::new()).unwrap();
     String::from_utf8(saida).unwrap()
 }
 
@@ -61,11 +61,15 @@ fn ca5_erros_nao_encerram_a_sessao() {
     );
 }
 
+fn executa_programa_(src: &str) -> (String, Option<String>) {
+    executa_programa(src, &Controle::new())
+}
+
 #[test]
 fn scripts_e_executavel() {
-    let (t, e) = executa_programa("def f(x):\n    return 2 * x\ny = f(21)\n");
+    let (t, e) = executa_programa_("def f(x):\n    return 2 * x\ny = f(21)\n");
     assert_eq!((t.as_str(), e), ("y = 42", None));
-    let (t, e) = executa_programa("x = 1\ny = nada\n");
+    let (t, e) = executa_programa_("x = 1\ny = nada\n");
     assert_eq!(t, "x = 1");
     assert_eq!(
         e.unwrap(),
@@ -160,4 +164,125 @@ fn erro_com_linha_e_marcador() {
     );
     // Linha fora do texto (fim da entrada): só a mensagem.
     assert_eq!(formata_erro("a", &e(3, 1)), "erro: linha 3, coluna 1: m");
+}
+
+/// 52.A: a reação ao Ctrl+C. No prompt, descarta o bloco; em execução, o primeiro pede a
+/// interrupção e o segundo (antes de o primeiro ser atendido) encerra o processo.
+#[test]
+fn ctrl_c_reacoes() {
+    let c = Controle::new();
+    assert!(!c.executando());
+    assert_eq!(c.ctrl_c(), Reacao::Descarta);
+    assert_eq!(c.ctrl_c(), Reacao::Descarta);
+    // Em execução (simulada por uma sessão que espera o sinal).
+    let c2 = c.clone();
+    let t = std::thread::spawn(move || {
+        while !c2.executando() {
+            std::thread::yield_now();
+        }
+        let a = c2.ctrl_c();
+        let b = c2.ctrl_c();
+        (a, b)
+    });
+    // `while` sem fim: só o pedido de interrupção o para. Entre os dois Ctrl+C o laço pode ter
+    // atendido o primeiro, então o segundo é `Interrompe` ou `Encerra`. (A primeira entrada é o
+    // laço: um Ctrl+C durante um comando curto que termina sem consultá-lo não vale para o
+    // seguinte, que começa com o sinal desligado.)
+    let mut saida = Vec::new();
+    sessao(
+        Cursor::new("while true:\n    pass\n\ny = 2\n"),
+        &mut saida,
+        false,
+        &c,
+    )
+    .unwrap();
+    let (a, b) = t.join().unwrap();
+    assert_eq!(a, Reacao::Interrompe);
+    assert!(matches!(b, Reacao::Interrompe | Reacao::Encerra), "{b:?}");
+    let saida = String::from_utf8(saida).unwrap();
+    assert!(saida.contains("execução interrompida"), "{saida}");
+    // A sessão continua depois da interrupção.
+    assert!(saida.ends_with("y = 2\n"), "{saida}");
+    assert!(!c.executando());
+}
+
+/// Entrada que entrega uma linha por leitura e simula um Ctrl+C antes de uma linha dada.
+struct ComCtrlC {
+    linhas: Vec<&'static str>,
+    k: usize,
+    antes_de: usize,
+    controle: Controle,
+}
+
+impl Read for ComCtrlC {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some(l) = self.linhas.get(self.k) else {
+            return Ok(0);
+        };
+        if self.k == self.antes_de {
+            assert_eq!(self.controle.ctrl_c(), Reacao::Descarta);
+        }
+        self.k += 1;
+        buf[..l.len()].copy_from_slice(l.as_bytes());
+        Ok(l.len())
+    }
+}
+
+fn console_com_ctrl_c(linhas: Vec<&'static str>, antes_de: usize) -> String {
+    let controle = Controle::new();
+    let entrada = BufReader::new(ComCtrlC {
+        linhas,
+        k: 0,
+        antes_de,
+        controle: controle.clone(),
+    });
+    let mut saida = Vec::new();
+    sessao(entrada, &mut saida, false, &controle).unwrap();
+    String::from_utf8(saida).unwrap()
+}
+
+/// 52.A: Ctrl+C no prompt descarta o bloco que estava sendo digitado; a linha seguinte começa
+/// uma entrada nova.
+#[test]
+fn ctrl_c_no_prompt_descarta_o_bloco() {
+    let t = console_com_ctrl_c(vec!["if true:\n", "    a = 1\n", "b = 2\n", "a\n"], 2);
+    assert_eq!(
+        t,
+        "b = 2\nerro: linha 1, coluna 1: `a` não está definido; você quis dizer `b`?\n  a\n  ^\n"
+    );
+    // Sem Ctrl+C, o mesmo bloco seria executado ao ser fechado.
+    let t = console_com_ctrl_c(vec!["if true:\n", "    a = 1\n", "\n", "a\n"], 99);
+    assert_eq!(t, "a = 1\na = 1\n");
+    // Ctrl+C depois da última linha de um bloco sem linha em branco final: não executa.
+    let t = console_com_ctrl_c(vec!["x = 1\n", "if true:\n", "    y = 1\n", ""], 3);
+    assert_eq!(t, "x = 1\n");
+    // Ctrl+C no prompt vazio não muda nada.
+    let t = console_com_ctrl_c(vec!["x = 1\n", "x + 1\n"], 1);
+    assert_eq!(t, "x = 1\nans = 2\n");
+}
+
+/// 52.A, no executável: SIGINT durante um laço sem fim para a execução com o erro de
+/// interrupção e código de saída 1 (o processo não morre pelo sinal).
+#[cfg(unix)]
+#[test]
+fn ctrl_c_no_executavel_interrompe_o_laco() {
+    let exe = env!("CARGO_BIN_EXE_chimalab");
+    let filho = Command::new(exe)
+        .args(["-c", "disp(\"começou\")\nx = 0\nwhile true:\n    x += 1\n"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // O tratador é instalado antes da execução; dá tempo para ele e para o laço começar.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let ok = Command::new("kill")
+        .args(["-INT", &filho.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let o = filho.wait_with_output().unwrap();
+    let erro = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{erro}");
+    assert!(erro.contains("execução interrompida"), "{erro}");
+    assert!(erro.contains("x += 1") || erro.contains("while"), "{erro}");
 }

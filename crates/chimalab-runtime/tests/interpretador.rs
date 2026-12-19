@@ -1057,7 +1057,7 @@ fn conversoes_de_classe() {
 }
 
 /// CA4 (mecanismo): a interrupção para um laço infinito em menos de 1 s, sem perder o workspace;
-/// um pedido feito antes da execução não vale para ela.
+/// um pedido feito antes da execução vale para ela e se apaga ao ser atendido.
 #[test]
 fn ca4_interrupcao_para_laco_infinito() {
     use std::sync::atomic::Ordering;
@@ -1085,9 +1085,22 @@ fn ca4_interrupcao_para_laco_infinito() {
         // O sinal foi consumido: a próxima execução roda normalmente.
         assert_eq!(it.executa("guardado + 1").texto(), "ans = 43");
     }
+    // Um pedido feito antes da execução vale para ela (o interpretador não o zera ao começar,
+    // para não perder um Ctrl+C dado no mesmo instante); atendido, ele se apaga.
     let mut it = Interpretador::new();
     it.sinal_de_interrupcao().store(true, Ordering::Relaxed);
+    let e = it
+        .executa("for k in 1:3:\n    pass\n")
+        .erro
+        .expect("interrompido");
+    assert_eq!(e.id, "chimalab:execucao:interrompido");
     assert!(it.executa("for k in 1:3:\n    pass\n").erro.is_none());
+    // Um sinal de fora, dividido entre interpretadores.
+    let sinal = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut it = Interpretador::new();
+    it.usa_sinal_de_interrupcao(sinal.clone());
+    assert!(it.executa("while true:\n    pass\n").erro.is_some());
+    assert!(!sinal.load(Ordering::Relaxed));
 }
 
 /// Desempenho do avaliador da árvore (medição, não critério): laço escalar e laço com

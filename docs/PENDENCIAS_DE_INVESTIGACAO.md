@@ -202,6 +202,6 @@ As recomendações já estão implementadas e testadas; trocar é barato enquant
   - *Recomendação: A.* É o comportamento atual, coberto por testes, e evita metade de um emoji como "caractere"; a interoperabilidade com UTF-16 fica nas funções de conversão.
 
 **Respostas de 2026-11-26 (responsável: "pode usar suas recomendações"):** 49.A, 50.A, 51.A, 52.A, 53.A, 54.A, 55.P, 56.A.
-- Já implementadas: 49, 50, 51, 53 e 54 (2026-12-19; `split`/`join` aguardam as listas de textos da 55).
-- A fazer: 52 (adicionar `ctrlc` seguindo o §6 do CLAUDE.md e ligar ao `sinal_de_interrupcao`); 55 (pesquisar a ergonomia de estruturas, células e dicionários e decidir, registrando em DT); 56 (atualizar o DT-06 para o escalar Unicode).
+- Já implementadas: 49, 50, 51, 52, 53 e 54 (2026-12-19: Ctrl+C com `ctrlc` 3.5.3; `split`/`join` aguardam as listas de textos da 55).
+- A fazer: 55 (pesquisar a ergonomia de estruturas, células e dicionários e decidir, registrando em DT); 56 (atualizar o DT-06 para o escalar Unicode).
 
