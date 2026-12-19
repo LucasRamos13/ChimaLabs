@@ -1018,6 +1018,32 @@ fn reposiciona(n: &mut Node, f: &dyn Fn(usize, usize) -> (usize, usize)) {
 /// Erros: ver [`SyntaxErrorKind`], com identificadores `chimalab:sintaxe:…` (e os
 /// `chimalab:lexico:…` do léxico).
 pub fn parse_expr(src: &str) -> Result<Node, SyntaxError> {
+    com_pilha(|| analisa_expr(src))
+}
+
+/// Pilha da thread de análise. Em build de depuração cada nível de parênteses ou colchetes
+/// desce por toda a cadeia de precedência e gasta ~20 KiB (medido em x86-64; mais em ARM):
+/// os [`MAX_ANINHAMENTO`] níveis não cabem na pilha de 1 MiB do Windows nem com folga nos
+/// 2 MiB das threads de teste. Só as páginas tocadas são reservadas de fato.
+const PILHA_DA_ANALISE: usize = 32 << 20;
+
+/// Roda `f` numa thread com [`PILHA_DA_ANALISE`]; se não der para criar a thread (ambiente
+/// sem threads), roda na thread atual.
+fn com_pilha<T: Send>(f: impl Fn() -> T + Sync) -> T {
+    std::thread::scope(|s| {
+        match std::thread::Builder::new()
+            .name("chimalab-analise".into())
+            .stack_size(PILHA_DA_ANALISE)
+            .spawn_scoped(s, &f)
+        {
+            Ok(h) => h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            // A thread não foi criada, então `f` não rodou: roda aqui.
+            Err(_) => f(),
+        }
+    })
+}
+
+fn analisa_expr(src: &str) -> Result<Node, SyntaxError> {
     let toks = tokenize(src)?;
     let mut p = Parser::new(toks);
     let e = p.expr()?;
@@ -1537,6 +1563,10 @@ fn alvo_valido(n: &Node) -> bool {
 /// Erros: ver [`SyntaxErrorKind`], com identificadores `chimalab:sintaxe:…` (e os
 /// `chimalab:lexico:…` do léxico).
 pub fn parse_program(src: &str) -> Result<Vec<Stmt>, SyntaxError> {
+    com_pilha(|| analisa_programa(src))
+}
+
+fn analisa_programa(src: &str) -> Result<Vec<Stmt>, SyntaxError> {
     let mut p = Parser::new(tokenize(src)?);
     let prog = p.statements()?;
     // O léxico fecha todos os blocos antes do fim: só pode restar o `Eof`.

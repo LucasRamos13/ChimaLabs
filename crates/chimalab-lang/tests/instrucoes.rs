@@ -536,6 +536,37 @@ fn aninhamento_profundo_vira_erro() {
     );
 }
 
+/// Regressão (CI agendado em ARM, macOS e Windows): no limite de aninhamento o parser de
+/// depuração gasta ~2 MiB de pilha e estourava a thread de quem chamava. A análise roda numa
+/// thread com pilha própria, então cabe chamar de uma thread com só 128 KiB.
+#[test]
+fn limite_de_aninhamento_cabe_em_pilha_pequena() {
+    use chimalab_lang::sintaxe::MAX_ANINHAMENTO;
+    let k = MAX_ANINHAMENTO;
+    let mut bloco = String::new();
+    for j in 0..k - 1 {
+        bloco.push_str(&format!("{}if a:\n", "    ".repeat(j)));
+    }
+    bloco.push_str(&format!("{}b\n", "    ".repeat(k - 1)));
+    let casos = [
+        format!("{}x{}", "(".repeat(k - 2), ")".repeat(k - 2)),
+        format!("{}x{}", "[".repeat(k - 2), "]".repeat(k - 2)),
+        format!("{}x{}", "f(".repeat(k - 2), ")".repeat(k - 2)),
+        format!("{}x{}", "(".repeat(k), ")".repeat(k)),
+        bloco,
+    ];
+    std::thread::Builder::new()
+        .stack_size(128 << 10)
+        .spawn(move || {
+            let r: Vec<bool> = casos.iter().map(|c| parse_program(c).is_ok()).collect();
+            assert_eq!(r, [true, true, true, false, true]);
+            assert!(parse_expr(&casos[0]).is_ok());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 /// O contador de aninhamento volta depois de cada `not`, sinal e potência: sequências longas (não
 /// aninhadas) desses operadores analisam normalmente.
 #[test]
