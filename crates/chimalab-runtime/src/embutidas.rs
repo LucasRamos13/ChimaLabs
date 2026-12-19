@@ -129,6 +129,7 @@ pub fn todas() -> Vec<&'static str> {
         .chain(crate::numericos::NOMES)
         .chain(crate::especiais::NOMES)
         .chain(crate::aleatorios::NOMES)
+        .chain(crate::textos::NOMES)
         .copied()
         .collect()
 }
@@ -142,6 +143,7 @@ pub fn nome(nome: &str) -> Option<&'static str> {
         .chain(crate::numericos::NOMES)
         .chain(crate::especiais::NOMES)
         .chain(crate::aleatorios::NOMES)
+        .chain(crate::textos::NOMES)
         .copied()
         .find(|&n| n == nome)
 }
@@ -915,6 +917,9 @@ pub fn chama(
     }
     if crate::especiais::atende(nome) {
         return crate::especiais::chama(it, nome, &pos, n);
+    }
+    if crate::textos::atende(nome) {
+        return crate::textos::chama(nome, &pos, n);
     }
     if crate::algebra::atende(nome) {
         return crate::algebra::chama(it, nome, &pos, nargout, n);

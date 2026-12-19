@@ -164,7 +164,7 @@ O sistema deve oferecer: Containers heterogêneos (cell) e registros com campos 
   - CA2: fieldnames preserva ordem
   - CA3: c{2:3} expande em múltiplas saídas
 
-### RF-010 — Texto: arrays de caracteres e strings (origem: F010, status PLANEJADA)
+### RF-010 — Texto: arrays de caracteres e strings (origem: F010, status EM DESENVOLVIMENTO)
 
 O sistema deve oferecer: Tipo char e tipo string com funções de manipulação (concatenação, busca, substituição, divisão, junção, formatação, comparação, conversão numérica), padrões de texto e expressões regulares.
 

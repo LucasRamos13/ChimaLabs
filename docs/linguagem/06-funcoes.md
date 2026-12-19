@@ -92,6 +92,19 @@ Erros de domínio chegam com `chimalab:special:dominio`.
 
 Cada sessão começa com o gerador padrão e semente 0, então repete os mesmos números: resultados reprodutíveis sem configurar nada.
 
+## 6.4.3 Textos
+Um texto é um vetor linha de caracteres, com um caractere Unicode por elemento. `"ab" + "cd"` é `"abcd"` (também com `+=`); texto com número ou lógico é erro `chimalab:runtime:classesIncompativeis` (para pôr um número num texto, use `f"…{x}…"`; para a conta com os códigos, `double("a") + 1`); matrizes de caracteres não se concatenam com `+` (`chimalab:runtime:dimensoesIncompativeis`; use `[a b]`).
+
+| Função | Resultado |
+|---|---|
+| `upper(s)`, `lower(s)` | maiúsculas e minúsculas pelas regras do Unicode (`upper("ß")` é `"SS"`) |
+| `strip(s)` | sem os espaços em branco (inclusive tabulações e quebras de linha) das duas pontas |
+| `replace(s, de, para)` | troca todas as ocorrências de `de`, da esquerda para a direita e sem sobreposição; `de` vazio é erro |
+| `startswith(s, p)`, `endswith(s, p)`, `contains(s, p)` | lógico: `s` começa, termina ou contém `p` (o texto vazio está em todo texto) |
+| `str2double(s)` | número escrito em `s` (decimal com sinal e expoente, `Inf`, `NaN`, com espaços nas pontas); texto que não é um número dá NaN |
+
+Os argumentos são textos de uma linha (`chimalab:execucao:argumentos` para outra classe, `chimalab:runtime:dimensoesIncompativeis` para matriz de caracteres). `split` e `join` vêm com as listas de textos (resposta 55).
+
 ## 6.5 Classes
 `double single logical char int8 int16 int32 int64 uint8 uint16 uint32 uint64` convertem com as regras da §4.2 (arredondamento do meio para longe de zero, saturação).
 

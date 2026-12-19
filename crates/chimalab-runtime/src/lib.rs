@@ -17,6 +17,7 @@ mod funcionais;
 mod index;
 mod numericos;
 mod ops;
+mod textos;
 mod value;
 
 pub use avaliador::{ErroExec, Interpretador, Obj, Resultado, Saida};

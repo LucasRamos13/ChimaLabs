@@ -25,6 +25,7 @@ Operadores lógicos (DT-39): `and`/`&&` e `or`/`||` com curto-circuito, `not`/`!
 - `*`, `/`, `\` e `^` são de álgebra linear: produto matricial, divisões por sistema linear e potência de matriz quadrada; a potência aceita expoente inteiro (exata para matrizes inteiras), negativo (pela inversa) ou fracionário (ramo principal), e um escalar elevado a uma matriz.
 - `.*`, `./`, `.\` e `.^` operam elemento a elemento, com expansão implícita das dimensões unitárias: uma coluna 2×1 com uma linha 1×3 dá 2×3.
 - Com um escalar, as duas formas coincidem.
+- **Textos:** `+` entre dois textos de uma linha concatena (`"a" + "b"` é `"ab"`); texto com número ou lógico é erro (§6.4.3). Os demais operadores tratam caracteres pelos seus códigos.
 
 ## 2.3 Intervalos
 `a:b` e `a:passo:b` são vetores linha com o fim **incluído**: `1:5` é `[1 2 3 4 5]` e `0:0.1:1` tem 11 elementos e termina exatamente em 1. Passo 0, NaN ou sentido contrário dão vetor vazio. A função `range` (DT-34; a chamada entra com as funções da linguagem) só aceitará a forma com argumento nomeado: `range(0, 1; length=5)` dá 5 pontos igualmente espaçados com os dois extremos exatos (no runtime, `linspace`), e `range(0, 1; step=0.25)` é o mesmo que `0:0.25:1`.

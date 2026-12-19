@@ -885,6 +885,9 @@ impl Interpretador {
                 a,
             ));
         };
+        if op == Op::Add && (matches!(x, Value::Char(_)) || matches!(y, Value::Char(_))) {
+            return soma_de_textos(&x, &y, a);
+        }
         let r = match op {
             Op::Add => elementwise(BinOp::Add, &x, &y),
             Op::Sub => elementwise(BinOp::Sub, &x, &y),
@@ -1345,4 +1348,36 @@ fn variaveis_livres(n: &Node, ligados: &HashSet<String>, out: &mut HashSet<Strin
     for f in filhos {
         variaveis_livres(f, ligados, out);
     }
+}
+
+/// `+` com um texto (resposta 54.A): dois textos de uma linha se concatenam; texto com número,
+/// lógico ou matriz de caracteres é erro, em vez de somar os códigos em silêncio.
+fn soma_de_textos(x: &Value, y: &Value, n: &Node) -> Result<Value, ErroExec> {
+    let (Value::Char(a), Value::Char(b)) = (x, y) else {
+        let outro = if matches!(x, Value::Char(_)) { y } else { x };
+        return Err(erro_em(
+            "chimalab:runtime:classesIncompativeis",
+            format!(
+                "`+` entre texto e {}: para pôr um número num texto, use f\"…{{x}}…\"; \
+                 para somar códigos de caracteres, use double(…)",
+                outro.class().name()
+            ),
+            n,
+        ));
+    };
+    let linha = |d: &[usize]| d.len() == 2 && (d[0] == 1 || d.iter().product::<usize>() == 0);
+    if !linha(a.dims()) || !linha(b.dims()) {
+        return Err(erro_em(
+            "chimalab:runtime:dimensoesIncompativeis",
+            format!(
+                "`+` concatena textos de uma linha, veio {} + {}; para matrizes de caracteres, use [a b] ou [a; b]",
+                exibicao::tamanho(a.dims()),
+                exibicao::tamanho(b.dims())
+            ),
+            n,
+        ));
+    }
+    let v: Vec<char> = a.as_slice().iter().chain(b.as_slice()).copied().collect();
+    let k = v.len();
+    Ok(Value::Char(NdArray::from_shape_vec(&[1, k], v).expect("forma")))
 }

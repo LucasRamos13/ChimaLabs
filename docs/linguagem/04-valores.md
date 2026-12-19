@@ -21,7 +21,7 @@ Todo valor é um array N-D com pelo menos duas dimensões (um escalar é 1×1), 
 - `int64` e `uint64` com outro inteiro (ou `double` de valor inteiro) somam, subtraem e multiplicam em aritmética exata, sem perder bits acima de 2⁵³.
 - Divisão inteira arredonda o meio para longe de zero: `int32(7)/int32(2)` é 4 e `int32(-7)/int32(2)` é −4. Divisão por zero satura (0/0 é 0).
 - Inteiros de classes diferentes, ou inteiro com complexo, são erro.
-- `single` com `double` dá `single`. `logical` e `char` contam como `double`.
+- `single` com `double` dá `single`. `logical` e `char` contam como `double`, exceto no `+` da linguagem: dois textos se concatenam e texto com número é erro (resposta 54.A; §6.4.3).
 - A negação segue o IEEE em ponto flutuante: `-0.0` tem sinal (1/(−0) é −∞).
 
 ## 4.4 Complexos automáticos

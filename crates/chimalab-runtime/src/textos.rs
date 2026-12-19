@@ -1,0 +1,165 @@
+//! Funções de texto na linguagem (resposta 54.A): caixa, espaços, troca, prefixo, sufixo,
+//! busca e conversão para número. Um texto é um vetor linha de caracteres (DT-34), com um
+//! escalar Unicode por elemento (DT-06, resposta 56.A).
+
+use chimalab_array::NdArray;
+use chimalab_lang::sintaxe::Node;
+
+use crate::Value;
+use crate::avaliador::{ErroExec, Obj, erro_em};
+use crate::exibicao;
+
+/// Nomes atendidos por este módulo.
+pub const NOMES: &[&str] = &[
+    "upper",
+    "lower",
+    "strip",
+    "replace",
+    "startswith",
+    "endswith",
+    "contains",
+    "str2double",
+];
+
+/// `true` se `nome` é deste módulo.
+pub fn atende(nome: &str) -> bool {
+    NOMES.contains(&nome)
+}
+
+fn err(m: impl Into<String>, n: &Node) -> ErroExec {
+    erro_em("chimalab:execucao:argumentos", m, n)
+}
+
+/// O texto de uma linha em `o` (vazio de qualquer forma vale como texto vazio).
+fn texto(nome: &str, o: &Obj, papel: &str, n: &Node) -> Result<Vec<char>, ErroExec> {
+    match o {
+        Obj::Array(Value::Char(a)) => {
+            let d = a.dims();
+            if d.len() == 2 && (d[0] == 1 || a.as_slice().is_empty()) {
+                Ok(a.as_slice().to_vec())
+            } else {
+                Err(erro_em(
+                    "chimalab:runtime:dimensoesIncompativeis",
+                    format!(
+                        "{papel} de `{nome}` precisa ser um texto de uma linha, veio {}",
+                        exibicao::tamanho(d)
+                    ),
+                    n,
+                ))
+            }
+        }
+        Obj::Array(v) => Err(err(
+            format!(
+                "{papel} de `{nome}` precisa ser um texto, veio {}",
+                v.class().name()
+            ),
+            n,
+        )),
+        _ => Err(err(
+            format!("{papel} de `{nome}` precisa ser um texto, veio uma função"),
+            n,
+        )),
+    }
+}
+
+fn linha(c: Vec<char>) -> Value {
+    let k = c.len();
+    Value::Char(NdArray::from_shape_vec(&[1, k], c).expect("forma"))
+}
+
+fn logico(b: bool) -> Value {
+    Value::Logical(NdArray::filled_nd(&[1, 1], b))
+}
+
+/// Posição da primeira ocorrência de `p` em `s` a partir de `de`.
+fn acha(s: &[char], p: &[char], de: usize) -> Option<usize> {
+    if p.len() > s.len() {
+        return None;
+    }
+    (de..=s.len() - p.len()).find(|&i| s[i..i + p.len()] == *p)
+}
+
+/// Número de um texto: decimal com sinal e expoente opcionais, `Inf`, `-Inf` e `NaN` (sem
+/// distinguir maiúsculas), com espaços nas pontas. Qualquer outra coisa dá NaN.
+fn para_numero(s: &str) -> f64 {
+    let t = s.trim();
+    let corpo = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let especial = ["inf", "infinity", "nan"]
+        .iter()
+        .any(|e| corpo.eq_ignore_ascii_case(e));
+    // `str::parse` aceita também "infinity" e "nan" em qualquer caixa; os dígitos precisam de
+    // ao menos um algarismo e só dos caracteres de um decimal.
+    let decimal = corpo.chars().any(|c| c.is_ascii_digit())
+        && corpo
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'));
+    if !(especial || decimal) {
+        return f64::NAN;
+    }
+    t.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// Chama a função `nome` (já conferida com [`atende`]).
+pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, ErroExec> {
+    let k = match nome {
+        "replace" => 3,
+        "startswith" | "endswith" | "contains" => 2,
+        _ => 1,
+    };
+    if pos.len() != k {
+        return Err(err(
+            format!("`{nome}` aceita {k} argumento(s), recebeu {}", pos.len()),
+            n,
+        ));
+    }
+    let r = match nome {
+        // O texto inteiro, não caractere a caractere: o Unicode tem regras de contexto (o sigma
+        // final vira `ς`).
+        "upper" | "lower" => {
+            let s: String = texto(nome, &pos[0], "o argumento", n)?.into_iter().collect();
+            let t = if nome == "upper" {
+                s.to_uppercase()
+            } else {
+                s.to_lowercase()
+            };
+            linha(t.chars().collect())
+        }
+        "strip" => {
+            let s = texto(nome, &pos[0], "o argumento", n)?;
+            let i = s.iter().position(|c| !c.is_whitespace()).unwrap_or(s.len());
+            let f = s.iter().rposition(|c| !c.is_whitespace()).map_or(i, |f| f + 1);
+            linha(s[i..f].to_vec())
+        }
+        "replace" => {
+            let s = texto(nome, &pos[0], "o texto", n)?;
+            let de = texto(nome, &pos[1], "o trecho procurado", n)?;
+            let para = texto(nome, &pos[2], "o trecho novo", n)?;
+            if de.is_empty() {
+                return Err(err("o trecho procurado de `replace` não pode ser vazio", n));
+            }
+            let mut out = Vec::with_capacity(s.len());
+            let mut i = 0;
+            while let Some(j) = acha(&s, &de, i) {
+                out.extend_from_slice(&s[i..j]);
+                out.extend_from_slice(&para);
+                i = j + de.len();
+            }
+            out.extend_from_slice(&s[i..]);
+            linha(out)
+        }
+        "startswith" | "endswith" | "contains" => {
+            let s = texto(nome, &pos[0], "o texto", n)?;
+            let p = texto(nome, &pos[1], "o trecho", n)?;
+            logico(match nome {
+                "startswith" => s.starts_with(&p),
+                "endswith" => s.ends_with(&p),
+                _ => acha(&s, &p, 0).is_some(),
+            })
+        }
+        _ => {
+            let s: String = texto(nome, &pos[0], "o argumento", n)?.into_iter().collect();
+            Value::scalar(para_numero(&s))
+        }
+    };
+    Ok(vec![Obj::Array(r)])
+}

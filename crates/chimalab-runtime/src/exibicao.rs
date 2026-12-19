@@ -243,6 +243,10 @@ fn descreve_funcao(o: &Obj) -> String {
 fn corpo_array(v: &Value, recuo: &str) -> Vec<String> {
     let dims = v.dims();
     let texto = matches!(v, Value::Char(_));
+    // O texto vazio (0×0 ou 1×0) aparece como texto; outros vazios de caractere mostram a forma.
+    if texto && dims.len() == 2 && dims[0] <= 1 && dims[1] == 0 {
+        return vec!["\"\"".into()];
+    }
     if v.numel() == 0 {
         return vec![format!("[] ({}{})", tamanho(dims), classe_extra(v))];
     }
