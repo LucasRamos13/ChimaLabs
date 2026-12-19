@@ -557,3 +557,38 @@ Avaliador que percorre a AST (DT-39, 48.A), em `chimalab-runtime/src/avaliador.r
 - **Ctrl+C (resposta 52.A, 2026-12-19):** o executável usa o crate `ctrlc` 3.5.3 (MIT OR Apache-2.0; LICENCAS Parte B). Em execução, o primeiro Ctrl+C liga o sinal de interrupção e o código para na próxima volta de laço ou chamada (`chimalab:execucao:interrompido`), com o workspace intacto; um segundo, antes de o primeiro ser atendido (conta longa dentro de uma embutida), encerra o processo com código 130. No prompt, descarta o bloco que estava sendo digitado. O interpretador não zera o sinal ao começar (zerar perderia um Ctrl+C dado no mesmo instante); quem liga o sinal fora de uma execução o desliga (`Controle` da CLI).
 - **Documentos:** `executa_documento` mostra só a última instrução do nível de cima (DT-34); `disp` e avisos continuam.
 - **Ajuda:** `help(nome)` mostra as linhas de `docs/linguagem/06-funcoes.md` que descrevem a função (embutidas na compilação); um teste exige que toda embutida esteja documentada ali.
+
+## DT-41 — Listas, registros e dicionários (resposta 55.P) · DECIDIDA (2026-12-19, pesquisa delegada; revisável antes da implementação do F009)
+Pergunta 55: que sintaxe dar aos contêineres heterogêneos (F009), aos dicionários (F025) e à base das tabelas (F024). O responsável pediu pesquisa e decisão (55.P).
+
+**Pesquisa (fontes públicas: documentação das linguagens Python 3, Julia 1.x, R e Lua 5.4; nada do original).**
+- *Python:* `list` e `dict` com literais próprios; `dict` preserva a ordem de inserção (desde a 3.7). Desvantagens: semântica de referência (`b = a; b.append(1)` muda `a`, fonte clássica de erros) e índice 0.
+- *Julia:* índice escalar devolve o elemento e índice de intervalo devolve um subvetor (`v[2]` × `v[2:3]`), regra única para todo array; espalhamento com `...` (`f(v...)`); `NamedTuple` `(a = 1, b = 2)` para registros; `Dict("a" => 1)`. Base 1, como aqui.
+- *R:* listas com dois operadores (`l[2]` dá uma sublista, `l[[2]]` dá o elemento). Ensinar a diferença é notoriamente difícil.
+- *Lua:* `{a = 1, b = 2}` para registros e `{1, 2}` para sequências, no mesmo literal.
+- *Tradição das células e estruturas* (ambientes numéricos): dois índices para a mesma lista (chaves dão o conteúdo, parênteses dão a subcélula), com a mesma confusão do R, e "listas separadas por vírgula" que expandem em vários valores sem aviso.
+
+**Decisão.**
+1. **Listas** (F009, o papel das células): literal `{1, "a", [1 2]}`; `{}` é a lista vazia; `;` separa linhas (`{1, 2; 3, 4}` é 2×2), como nas matrizes. São arrays de valores quaisquer, com forma, base 1, `end`, `:` e índices lógicos.
+   - **Um só índice, como no Julia:** `c[2]` (escalar) devolve o elemento; `c[2:3]`, `c[[1 3]]` ou um lógico devolvem uma sublista. Não existe a dupla chaves/parênteses.
+   - `c[2] = x` troca o elemento; `c[end + 1] = x` acrescenta; `c[2:3] = {}` apaga.
+   - `for x in c:` percorre os **elementos** (não sublistas 1×1).
+2. **Registros** (o papel das estruturas): literal `{nome = "Ana", idade = 30}`, ou `record(nome="Ana", idade=30)`. Uma lista entre chaves ou é toda de `nome = valor` (registro) ou não tem nenhum (lista); misturar é erro de sintaxe.
+   - Acesso: `p.idade`; `p.idade = 31` altera; atribuir a um campo novo o cria. Campo dinâmico: `p["idade"]` (texto como índice de registro).
+   - `fields(p)` dá os nomes **na ordem de criação**; `isfield`, `rmfield`.
+   - Em valores numéricos, `.T` e `.H` continuam sendo as transpostas; num registro, `p.T` é o campo `T`.
+3. **Listas de registros** (o papel dos arrays de estruturas): uma lista cujos elementos são registros. `ps[2].nome` acessa um elemento; `ps.idade` aplicado à lista inteira dá a lista dos campos (erro se algum elemento não tiver o campo), e `[ps.idade...]` os concatena numa matriz.
+4. **Espalhamento** com `...` (sufixo, como no Julia), no lugar das listas separadas por vírgula implícitas: `f(c...)` passa os elementos como argumentos; `[c...]` os concatena; `a, b = c[2:3]` desempacota (atribuição múltipla de uma lista com exatamente tantos elementos quanto alvos, como no Python). Nada se expande sem o `...` ou a atribuição múltipla.
+5. **Dicionários** (F025): `dict(a=1, b=2)` para chaves de texto; `dict(chaves, valores)` com duas listas para chaves quaisquer (texto, números, lógicos); `d["c"] = 3` insere; `d["x"]` de chave ausente é erro `chimalab:execucao:chaveAusente`, com `get(d, chave, padrao)` para o caso opcional. Ordem de inserção preservada (`keys`, `values`, `for k in keys(d):`), inserção e busca O(1) amortizado (tabela de dispersão com a ordem guardada à parte).
+6. **Semântica de valor para tudo** (listas, registros, dicionários): `b = a` copia (com cópia preguiçosa, só ao alterar), como os arrays numéricos. Evita a armadilha do Python. Estado compartilhado de propósito fica para as classes de referência (F007) e para o mapa de referência que o F025 também cataloga.
+7. **Exibição:** `c = lista 1×3` seguida de uma linha por elemento (`[1] 1`, `[2] "a"`, `[3] 1×2 double`); registros com um campo por linha, na ordem de criação; dicionários com `chave => valor`.
+8. **Erros novos** (identificadores a criar com a implementação): `chimalab:sintaxe:listaMisturada` (registro e lista no mesmo literal), `chimalab:execucao:campoAusente`, `chimalab:execucao:chaveAusente`, `chimalab:execucao:desempacotamento` (número de alvos diferente do número de elementos).
+
+**Por quê:**
+- Um índice só, com a regra escalar × não escalar, elimina a confusão mais citada das listas do R e das células.
+- `...` deixa explícito o que as listas separadas por vírgula fazem em silêncio.
+- O literal de registro do Lua reaproveita as chaves sem ambiguidade. `{"a": 1}` do Python colidiria com o intervalo `{1:3}`, e `=` não é operador dentro de expressões.
+- A semântica de valor mantém o modelo de cópia dos arrays.
+- As tabelas (F024) poderão ser construídas sobre listas e registros (`T.Var` como campo).
+
+**Fora desta decisão:** tabelas (F024), classes (F007), o mapa de referência do F025 e o modo de compatibilidade (DT-09), que terá a sintaxe tradicional à parte.
