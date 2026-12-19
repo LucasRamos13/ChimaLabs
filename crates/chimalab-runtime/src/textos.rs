@@ -120,6 +120,11 @@ pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, Erro
             n,
         ));
     }
+    if let Obj::Lista(l) = &pos[0]
+        && !matches!(nome, "split" | "join")
+    {
+        return por_elemento(nome, l, &pos[1..], n);
+    }
     let r = match nome {
         // O texto inteiro, não caractere a caractere: o Unicode tem regras de contexto (o sigma
         // final vira `ς`).
@@ -224,4 +229,51 @@ pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, Erro
         }
     };
     Ok(vec![Obj::Array(r)])
+}
+
+/// A função aplicada a cada texto de uma lista (os outros argumentos iguais para todos). Textos
+/// voltam numa lista da mesma forma; lógicos e números, num array da mesma forma (serve de
+/// máscara: `c[startswith(c, "a")]`).
+fn por_elemento(nome: &'static str, l: &NdArray<Obj>, resto: &[Obj], n: &Node) -> Result<Vec<Obj>, ErroExec> {
+    let mut saidas = Vec::with_capacity(l.numel());
+    for (k, x) in l.as_slice().iter().enumerate() {
+        if matches!(x, Obj::Lista(_)) {
+            return Err(err(
+                format!(
+                    "`{nome}` sobre uma lista pede textos; o elemento {} é uma lista",
+                    k + 1
+                ),
+                n,
+            ));
+        }
+        let mut args = Vec::with_capacity(resto.len() + 1);
+        args.push(x.clone());
+        args.extend_from_slice(resto);
+        let mut r = chama(nome, &args, n).map_err(|mut e| {
+            e.mensagem = format!("elemento {}: {}", k + 1, e.mensagem);
+            e
+        })?;
+        saidas.push(r.pop().expect("uma saída"));
+    }
+    let dims = l.dims();
+    Ok(vec![match nome {
+        "startswith" | "endswith" | "contains" => {
+            let v = saidas
+                .iter()
+                .map(|o| matches!(o, Obj::Array(Value::Logical(a)) if a.as_slice()[0]))
+                .collect();
+            Obj::Array(Value::Logical(NdArray::from_shape_vec(dims, v).expect("forma")))
+        }
+        "str2double" => {
+            let v = saidas
+                .iter()
+                .map(|o| match o {
+                    Obj::Array(Value::Double(a)) => a.as_slice()[0],
+                    _ => unreachable!("str2double dá um double"),
+                })
+                .collect();
+            Obj::Array(Value::Double(NdArray::from_shape_vec(dims, v).expect("forma")))
+        }
+        _ => Obj::Lista(NdArray::from_shape_vec(dims, saidas).expect("forma")),
+    }])
 }

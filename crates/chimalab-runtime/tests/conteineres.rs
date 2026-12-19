@@ -368,7 +368,10 @@ fn espalhamento() {
     );
     assert_eq!(num("c = {}\nv = [c...]", "v"), Vec::<f64>::new());
     assert_eq!(num("f = (a, b, c) -> a + b * c\nr = f({1, 2}..., 3)", "r"), [7.0]);
-    assert_eq!(id("c = {1, {2}}\nv = [c...]"), "chimalab:execucao:esperavaArray");
+    assert_eq!(
+        id("c = {1, {2}}\nv = [c...]"),
+        "chimalab:runtime:classesIncompativeis"
+    );
     assert_eq!(id("f = sqrt\nv = {f...}"), "chimalab:execucao:argumentos");
     for src in ["x = c...", "c... + 1", "A[c...]", "a = {x = c...}"] {
         let i = id(&format!("c = {{1}}\n{src}"));
@@ -651,4 +654,108 @@ proptest! {
             prop_assert_eq!(num(&format!("{src}x = r[\"{n}\"]"), "x"), vec![f64::from(valores[n])]);
         }
     }
+}
+
+/// `[l1 l2]` e `[l1; l2]` juntam listas (com as regras de forma dos arrays; `{}` e `[]` somem).
+#[test]
+fn concatenacao_de_listas() {
+    let l = |src: &str| match obj(&format!("r = {src}"), "r") {
+        Obj::Lista(l) => (l.dims().to_vec(), l.into_vec()),
+        o => panic!("{src:?}: {o:?}"),
+    };
+    let n = |x: f64| Obj::Array(Value::scalar(x));
+    assert_eq!(l("[{1, 2} {3}]"), (vec![1, 3], vec![n(1.0), n(2.0), n(3.0)]));
+    assert_eq!(
+        l("[{1, 2}; {3, 4}]"),
+        (vec![2, 2], vec![n(1.0), n(3.0), n(2.0), n(4.0)])
+    );
+    assert_eq!(l("[{1} {} [] {2}]"), (vec![1, 2], vec![n(1.0), n(2.0)]));
+    assert_eq!(l("[{} {}]"), (vec![0, 0], vec![]));
+    assert_eq!(l("[{1}; {}]"), (vec![1, 1], vec![n(1.0)]));
+    assert_eq!(
+        l("[{{1}}...]"),
+        (vec![1, 1], vec![n(1.0)]),
+        "espalhar uma lista de listas"
+    );
+    // Mesmo resultado que espalhar num literal de lista.
+    assert_eq!(
+        obj(
+            "a = {1, \"x\"}\nb = {[2 3]}\nr = isequal([a b], {a..., b...})",
+            "r"
+        ),
+        Obj::Array(Value::Logical(chimalab_array::NdArray::filled_nd(&[1, 1], true)))
+    );
+    let classes = "chimalab:runtime:classesIncompativeis";
+    assert_eq!(id("[{1} 2]"), classes);
+    assert_eq!(id("[1; {2}]"), classes);
+    assert_eq!(id("[{1} \"a\"]"), classes);
+    assert_eq!(id("[{1} {a = 1}]"), classes);
+    let (_, m) = erro("[{1} 2]");
+    assert!(m.contains("{c..., x}"), "{m}");
+    assert_eq!(id("[{1, 2}; {3}]"), "chimalab:runtime:dimensoesIncompativeis");
+    assert_eq!(id("[{1; 2} {3}]"), "chimalab:runtime:dimensoesIncompativeis");
+}
+
+/// Funções de texto sobre listas de textos (F010, CA de arrays de textos): textos voltam numa
+/// lista da mesma forma; lógicos e números, num array da mesma forma.
+#[test]
+fn funcoes_de_texto_sobre_listas() {
+    assert_eq!(
+        textos(&obj("r = upper(strip({\"  ana \", \"Bia\"}))", "r")),
+        ["ANA", "BIA"]
+    );
+    assert_eq!(textos(&obj("r = lower({\"ΟΔΟΣ\"})", "r")), ["οδος"]);
+    assert_eq!(
+        textos(&obj("r = replace({\"a-b\", \"c\", \"\"}, \"-\", \"+\")", "r")),
+        ["a+b", "c", ""]
+    );
+    let m = obj(
+        "c = {\"ana\", \"bia\"; \"alo\", \"x\"}\nr = startswith(c, \"a\")",
+        "r",
+    );
+    assert_eq!(
+        m,
+        Obj::Array(Value::Logical(
+            chimalab_array::NdArray::from_shape_vec(&[2, 2], vec![true, true, false, false]).unwrap()
+        ))
+    );
+    assert_eq!(
+        textos(&obj(
+            "c = {\"ana\", \"bia\", \"alo\"}\nr = c[endswith(c, \"a\")]",
+            "r"
+        )),
+        ["ana", "bia"]
+    );
+    assert!(matches!(
+        obj("r = contains({\"xa\", \"b\"}, \"a\")", "r"),
+        Obj::Array(Value::Logical(a)) if a.as_slice() == [true, false]
+    ));
+    match obj("r = str2double({\"1.5\"; \"x\"; \"-Inf\"})", "r") {
+        Obj::Array(Value::Double(a)) => {
+            assert_eq!(a.dims(), [3, 1]);
+            let v = a.as_slice();
+            assert!(v[0] == 1.5 && v[1].is_nan() && v[2] == f64::NEG_INFINITY);
+        }
+        o => panic!("{o:?}"),
+    }
+    match obj("r = upper({})", "r") {
+        Obj::Lista(l) => assert_eq!(l.dims(), [0, 0]),
+        o => panic!("{o:?}"),
+    }
+    match obj("r = startswith({}, \"a\")", "r") {
+        Obj::Array(Value::Logical(a)) => assert_eq!(a.dims(), [0, 0]),
+        o => panic!("{o:?}"),
+    }
+    let (i, m) = erro("upper({\"a\", 3})");
+    assert_eq!(i, "chimalab:execucao:argumentos");
+    assert!(m.starts_with("elemento 2: "), "{m}");
+    let (i, m) = erro("contains({\"a\", {\"b\"}}, \"a\")");
+    assert_eq!(i, "chimalab:execucao:argumentos");
+    assert!(m.contains("elemento 2 é uma lista"), "{m}");
+    assert_eq!(
+        id("replace({\"a\"}, \"\", \"b\")"),
+        "chimalab:execucao:argumentos"
+    );
+    // split e join não se aplicam elemento a elemento.
+    assert_eq!(id("split({\"a b\"})"), "chimalab:execucao:argumentos");
 }

@@ -106,7 +106,7 @@ Um texto é um vetor linha de caracteres, com um caractere Unicode por elemento.
 | `split(s)`, `split(s, sep)` | lista dos pedaços: sem `sep`, separa nos blocos de espaço em branco e ignora as pontas; com `sep`, separa em cada ocorrência e mantém os pedaços vazios (`split("a,,b", ",")` tem 3); `sep` vazio é erro |
 | `join(lista, sep)`, `join(lista)` | os textos da lista unidos por `sep` (vazio se omitido); `join(split(s, sep), sep)` é `s` |
 
-Os argumentos são textos de uma linha (`chimalab:execucao:argumentos` para outra classe, `chimalab:runtime:dimensoesIncompativeis` para matriz de caracteres).
+Os argumentos são textos de uma linha (`chimalab:execucao:argumentos` para outra classe, `chimalab:runtime:dimensoesIncompativeis` para matriz de caracteres). `upper`, `lower`, `strip`, `replace`, `startswith`, `endswith`, `contains` e `str2double` também aceitam uma lista de textos no primeiro argumento e se aplicam a cada elemento: os textos voltam numa lista da mesma forma, os lógicos e números num array da mesma forma (`c[startswith(c, "a")]` filtra). Um erro num elemento diz qual (`elemento 2: …`).
 
 ## 6.4.4 Listas e registros
 Ver §4.9. `numel`, `size`, `length`, `ndims` e `isempty` valem para listas (pela forma) e registros (1×1); `class` dá `"list"` e `"record"`.

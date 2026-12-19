@@ -106,8 +106,9 @@ Ferramentas de teste (desenvolvimento/CI, não redistribuídas), verificadas em 
   de build, não redistribuída), taiki-e/install-action (Apache-2.0 OR MIT) — APROVADAS.
 Ferramentas de CI de licença: cargo-deny 0.21.0 (MIT OR Apache-2.0, verificado no Cargo.toml
 upstream) — APROVADA; cargo-about (MIT OR Apache-2.0) — PROPOSTA, para THIRD_PARTY_NOTICES.
-Ações de CI (GitHub): actions/checkout, actions/setup-python (MIT), EmbarkStudios/cargo-deny-action
-(MIT OR Apache-2.0) — ferramentas de CI, não redistribuídas.
+Ações de CI (GitHub): actions/checkout v7 e actions/setup-python v7 (MIT, verificado no
+repositório upstream em 2026-12-19; Node 24, no lugar das v4/v5 em Node 20, descontinuado),
+EmbarkStudios/cargo-deny-action (MIT OR Apache-2.0) — ferramentas de CI, não redistribuídas.
 
 §13. ALTERNATIVAS PERMISSIVAS (a bibliotecas restritivas comuns na área)
   FFTW (GPL)              → rustfft

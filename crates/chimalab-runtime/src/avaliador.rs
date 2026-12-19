@@ -966,11 +966,19 @@ impl Interpretador {
             }
             Expr::Matrix(linhas) => {
                 let mut rows = Vec::with_capacity(linhas.len());
+                let mut objs_linhas = Vec::with_capacity(linhas.len());
                 for l in linhas {
                     let mut objs = Vec::with_capacity(l.len());
                     for x in l {
                         self.elementos(x, &mut objs)?;
                     }
+                    objs_linhas.push(objs);
+                }
+                // Com alguma lista, `[…]` junta listas (`[l1 l2]`, `[l1; l2]`).
+                if objs_linhas.iter().flatten().any(|o| matches!(o, Obj::Lista(_))) {
+                    return junta_listas(objs_linhas, n);
+                }
+                for objs in objs_linhas {
                     let partes = objs
                         .into_iter()
                         .map(|o| match o {
@@ -1804,6 +1812,35 @@ fn campo_de(r: &Registro, nome: &str, n: &Node) -> Result<Obj, ErroExec> {
         ),
         n,
     ))
+}
+
+/// `[l1 l2; l3 l4]` com listas: cada linha junta na horizontal, as linhas na vertical. Só
+/// listas (e vazios `[]`) entram; um valor solto vai numa lista com `{c..., x}`.
+fn junta_listas(linhas: Vec<Vec<Obj>>, n: &Node) -> Result<Obj, ErroExec> {
+    let mut rows = Vec::with_capacity(linhas.len());
+    for objs in linhas {
+        let mut partes = Vec::with_capacity(objs.len());
+        for o in objs {
+            match o {
+                Obj::Lista(l) => partes.push(l),
+                Obj::Array(a) if a.dims() == [0, 0] => {}
+                o => {
+                    return Err(erro_em(
+                        "chimalab:runtime:classesIncompativeis",
+                        format!(
+                            "`[…]` com listas junta só listas, e veio {}; para pôr um valor numa lista, use {{c..., x}}",
+                            o.tipo()
+                        ),
+                        n,
+                    ));
+                }
+            }
+        }
+        rows.push(crate::concat::concat_listas(2, partes).map_err(|e| de_runtime(e, n))?);
+    }
+    crate::concat::concat_listas(1, rows)
+        .map(Obj::Lista)
+        .map_err(|e| de_runtime(e, n))
 }
 
 /// `d[k]`, ou o erro da chave ausente (com a sugestão da chave de texto mais próxima).

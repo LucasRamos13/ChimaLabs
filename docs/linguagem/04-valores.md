@@ -70,6 +70,7 @@ p = registro
 - **Campos:** `p.nome` lê; `p.nome = x` altera ou cria (numa variável nova ou em `[]`, cria o registro); `p.a.b = 1` cria os registros intermediários. `p["nome"]` usa um texto como nome do campo. Campo ausente é erro `chimalab:execucao:campoAusente`, com a sugestão do mais próximo. Num registro, `.T` e `.H` são campos comuns.
 - **Listas de registros:** `ps[2].nome` lê ou altera um elemento; `ps.nome` dá a lista dos campos de todos os elementos.
 - **Espalhamento `...`:** `f(c...)` passa os elementos como argumentos; `{c..., x}` e `[c...]` os põem num literal (`[ps.idade...]` concatena os campos numa matriz). Um array também se espalha, elemento a elemento. Nada se expande sem o `...`.
+- **Concatenação:** `[l1 l2]` e `[l1; l2]` juntam listas com as regras de forma dos arrays (`{}` e `[]` são ignorados); misturar listas com outros valores é erro `chimalab:runtime:classesIncompativeis` (um valor solto entra com `{c..., x}`).
 - **Desempacotamento:** `a, b = c` com uma lista de exatamente dois elementos (`chimalab:execucao:desempacotamento` se o número não bater).
 - `for x in c:` percorre os elementos (em ordem de coluna).
 - Operações aritméticas e condições pedem arrays (`chimalab:execucao:esperavaArray`); uma lista se chama com colchetes, não com parênteses (`chimalab:execucao:chamarArray`).

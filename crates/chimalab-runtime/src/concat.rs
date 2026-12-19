@@ -172,15 +172,56 @@ fn classe(uteis: &[&Value]) -> Result<Class, RuntimeError> {
 /// Junta os dados (column-major) ao longo do eixo `k` (0-based): para cada bloco externo, copia
 /// em ordem o pedaço contíguo de cada operando.
 fn junta<T: Clone>(blocos: &[(Vec<usize>, &Value)], datas: Vec<Vec<T>>, k: usize) -> Vec<T> {
-    let inner: usize = blocos[0].0[..k].iter().product();
-    let outer: usize = blocos[0].0[k + 1..].iter().product();
+    let formas: Vec<&[usize]> = blocos.iter().map(|(d, _)| d.as_slice()).collect();
+    junta_formas(&formas, &datas, k)
+}
+
+/// Intercala os dados (ordem de coluna) de blocos com as formas dadas ao longo da dimensão `k`
+/// (0-based); as formas já completadas e iguais fora de `k`.
+fn junta_formas<T: Clone>(formas: &[&[usize]], datas: &[Vec<T>], k: usize) -> Vec<T> {
+    let inner: usize = formas[0][..k].iter().product();
+    let outer: usize = formas[0][k + 1..].iter().product();
     let total: usize = datas.iter().map(Vec::len).sum();
     let mut out = Vec::with_capacity(total);
     for o in 0..outer {
-        for ((dims, _), d) in blocos.iter().zip(&datas) {
+        for (dims, d) in formas.iter().zip(datas) {
             let bloco = inner * dims[k];
             out.extend_from_slice(&d[o * bloco..(o + 1) * bloco]);
         }
     }
     out
+}
+
+/// Concatena listas ao longo de `dim` (1-based), com as regras de forma dos arrays: listas
+/// 0×0 (`{}`) são ignoradas; as outras têm de coincidir fora de `dim`.
+pub(crate) fn concat_listas<T: chimalab_array::Element>(
+    dim: usize,
+    parts: Vec<NdArray<T>>,
+) -> Result<NdArray<T>, RuntimeError> {
+    let uteis: Vec<NdArray<T>> = parts.into_iter().filter(|l| l.dims() != [0, 0]).collect();
+    let Some(primeiro) = uteis.first() else {
+        return Ok(NdArray::from_shape_vec(&[0, 0], Vec::new()).expect("forma"));
+    };
+    let nd = uteis.iter().map(|l| l.dims().len()).max().unwrap_or(2).max(dim);
+    let completa = |l: &NdArray<T>| {
+        let mut d = l.dims().to_vec();
+        d.resize(nd, 1);
+        d
+    };
+    let formas: Vec<Vec<usize>> = uteis.iter().map(completa).collect();
+    for (l, d) in uteis.iter().zip(&formas).skip(1) {
+        if (0..nd).any(|k| k != dim - 1 && d[k] != formas[0][k]) {
+            return Err(RuntimeError::IncompatibleShapes {
+                operation: OP,
+                left: primeiro.dims().to_vec(),
+                right: l.dims().to_vec(),
+            });
+        }
+    }
+    let mut dims_out = formas[0].clone();
+    dims_out[dim - 1] = formas.iter().map(|d| d[dim - 1]).sum();
+    let refs: Vec<&[usize]> = formas.iter().map(Vec::as_slice).collect();
+    let datas: Vec<Vec<T>> = uteis.into_iter().map(NdArray::into_vec).collect();
+    let v = junta_formas(&refs, &datas, dim - 1);
+    Ok(NdArray::from_shape_vec(&dims_out, v).expect("forma"))
 }
