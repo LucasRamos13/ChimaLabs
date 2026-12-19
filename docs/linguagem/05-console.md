@@ -50,7 +50,7 @@ T = 2×2×2
 - Textos entre aspas duplas: `s = "olá"`. Funções: `f = função anônima (x)`, `h = função g(a, b=…)`.
 
 ## 5.4 f-strings
-Formato `[<>^][largura][.precisão][f|e|g|d|s]`:
+Formato `[<>^][+][0][largura][.precisão][f|e|g|d|s]`. A função `format(x, formato)` usa o mesmo formatador (§6.4.3).
 
 | Exemplo | Resultado |
 |---|---|
@@ -60,8 +60,11 @@ Formato `[<>^][largura][.precisão][f|e|g|d|s]`:
 | `f"{42:>5}"` | `   42` |
 | `f"{'ab':^6}"` | `  ab  ` |
 | `f"{[1 2; 3 4]}"` | `[1 2; 3 4]` |
+| `f"{7:03d}"` | `007` |
+| `f"{-3.14159:08.2f}"` | `-0003.14` |
+| `f"{2.5:+.1f}"` | `+2.5` |
 
-`d` exige inteiro; textos só aceitam largura e alinhamento; um formato desconhecido é `chimalab:execucao:formatoInvalido`.
+`d` exige inteiro; textos só aceitam largura e alinhamento; `+` põe o sinal também nos não negativos; `0` completa cada número com zeros depois do sinal até a largura (num array, cada elemento; `Inf` e `NaN` com espaços), exige a largura e não combina com alinhamento; `+` e `0` valem só para números reais; um formato desconhecido é `chimalab:execucao:formatoInvalido`.
 
 ## 5.5 Erros de execução
 | Identificador | Exemplo |

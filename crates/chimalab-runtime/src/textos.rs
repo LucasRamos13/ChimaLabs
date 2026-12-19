@@ -21,6 +21,8 @@ pub const NOMES: &[&str] = &[
     "str2double",
     "split",
     "join",
+    "format",
+    "str",
 ];
 
 /// `true` se `nome` é deste módulo.
@@ -106,7 +108,7 @@ pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, Erro
     let (min, max) = match nome {
         "replace" => (3, 3),
         "startswith" | "endswith" | "contains" => (2, 2),
-        "split" | "join" => (1, 2),
+        "split" | "join" | "format" => (1, 2),
         _ => (1, 1),
     };
     if pos.len() < min || pos.len() > max {
@@ -126,6 +128,16 @@ pub fn chama(nome: &'static str, pos: &[Obj], n: &Node) -> Result<Vec<Obj>, Erro
         return por_elemento(nome, l, &pos[1..], n);
     }
     let r = match nome {
+        // O mesmo formatador das f-strings: `format(x, ".2f")` é `f"{x:.2f}"`.
+        "format" | "str" => {
+            let spec = match pos.get(1) {
+                Some(o) => Some(texto(nome, o, "o formato", n)?.into_iter().collect::<String>()),
+                None => None,
+            };
+            let t = exibicao::em_fstring(&pos[0], spec.as_deref())
+                .map_err(|m| erro_em("chimalab:execucao:formatoInvalido", m, n))?;
+            linha(t.chars().collect())
+        }
         // O texto inteiro, não caractere a caractere: o Unicode tem regras de contexto (o sigma
         // final vira `ς`).
         "upper" | "lower" => {

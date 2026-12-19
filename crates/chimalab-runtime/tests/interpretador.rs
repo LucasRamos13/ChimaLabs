@@ -910,7 +910,7 @@ fn exemplos_da_especificacao_console() {
             casos += 1;
         }
     }
-    assert_eq!(casos, 6);
+    assert_eq!(casos, 9);
     // §5.1: tabela do que o console mostra (entradas em sequência no mesmo workspace).
     let mut it = Interpretador::new();
     it.executa("v = [3 9 2];\nA = zeros(1, 3);\ndef f():\n    pass\n");

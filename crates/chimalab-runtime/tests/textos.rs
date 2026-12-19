@@ -288,11 +288,79 @@ fn funcoes_de_texto_registradas() {
         "endswith",
         "contains",
         "str2double",
+        "split",
+        "join",
+        "format",
+        "str",
     ] {
         assert!(todas.contains(&f), "{f}");
         let ajuda = console(&format!("help({f})"));
         assert!(ajuda.contains(f), "{f}: {ajuda}");
     }
+}
+
+/// `format(x, spec)` e `str(x)`: o formatador das f-strings como função, com os sinalizadores
+/// `+` e `0`.
+#[test]
+fn format_e_str() {
+    assert_eq!(texto("format(pi, \".3f\")"), "3.142");
+    assert_eq!(texto("format(pi)"), "3.141592654");
+    assert_eq!(texto("str(42)"), "42");
+    assert_eq!(texto("str(-0.5)"), "-0.5");
+    assert_eq!(texto("str(\"ab\")"), "ab");
+    assert_eq!(texto("str(true)"), "true");
+    assert_eq!(texto("str(1 + 2i)"), "1 + 2i");
+    assert_eq!(texto("str([1 2; 3 4])"), "[1 2; 3 4]");
+    assert_eq!(texto("str([])"), "[]");
+    assert_eq!(texto("str(int8(-7))"), "-7");
+    assert_eq!(texto("str({a = 1})"), "registro (a)");
+    assert_eq!(texto("str(sqrt)"), "função embutida sqrt");
+    assert_eq!(texto("format(\"ab\", \">5\")"), "   ab");
+    assert_eq!(texto("format(\"ab\", \"^6\")"), "  ab  ");
+    assert_eq!(texto("\"v\" + str(3)"), "v3");
+    // Sinalizadores.
+    assert_eq!(texto("format(7, \"03d\")"), "007");
+    assert_eq!(texto("format(12345, \"03d\")"), "12345", "a largura é mínima");
+    assert_eq!(texto("format(-3.14159, \"08.2f\")"), "-0003.14");
+    assert_eq!(texto("format(2.5, \"+.1f\")"), "+2.5");
+    assert_eq!(texto("format(0, \"+d\")"), "+0");
+    assert_eq!(texto("format(-0.0, \"+.1f\")"), "-0.0");
+    assert_eq!(texto("format([1 -2], \"+03d\")"), "[+01 -02]");
+    assert_eq!(texto("format(int8(-5), \"04d\")"), "-005");
+    assert_eq!(texto("format(uint8(5), \"+d\")"), "+5");
+    assert_eq!(texto("format(1e5, \"+010.2e\")"), "+01.00e+05");
+    assert_eq!(texto("format([Inf NaN 1], \"+05.1f\")"), "[ +Inf   NaN +01.0]");
+    assert_eq!(texto("f\"{7:03d}\""), "007");
+    // Sobre listas: um texto por elemento.
+    match roda("r = format({1, 2.5}, \"05.1f\")").variavel("r") {
+        Some(Obj::Lista(l)) => {
+            let t: Vec<String> = l
+                .as_slice()
+                .iter()
+                .map(|o| match o {
+                    Obj::Array(Value::Char(a)) => a.as_slice().iter().collect(),
+                    o => panic!("{o:?}"),
+                })
+                .collect();
+            assert_eq!(t, ["001.0", "002.5"]);
+        }
+        o => panic!("{o:?}"),
+    }
+    let fmt = "chimalab:execucao:formatoInvalido";
+    for src in [
+        "format(pi, \"x\")",
+        "format(1, \"0\")",
+        "format(1, \"<05\")",
+        "format(true, \"+\")",
+        "format(\"a\", \"05\")",
+        "format(1 + 1i, \"+\")",
+        "format(1.5, \"d\")",
+    ] {
+        assert_eq!(erro(src).0, fmt, "{src}");
+    }
+    assert_eq!(erro("format(1, 2)").0, "chimalab:execucao:argumentos");
+    assert_eq!(erro("format()").0, "chimalab:execucao:argumentos");
+    assert_eq!(erro("str(1, 2)").0, "chimalab:execucao:argumentos");
 }
 
 /// Texto qualquer de até 12 caracteres, com acentos, espaços e símbolos.
@@ -364,6 +432,24 @@ proptest! {
         prop_assert!(logico(&q));
         let q = format!("contains({ld} + {ls} + {lp}, {ls})");
         prop_assert!(logico(&q));
+    }
+
+    /// `format` contra o `format!` do Rust: casas fixas, inteiros com zeros e sinal; e
+    /// `str2double(format(x, ".17g"))` devolve `x` exatamente.
+    #[test]
+    fn prop_format_contra_rust(
+        x in proptest::num::f64::NORMAL | proptest::num::f64::ZERO,
+        k in -100_000i64..100_000,
+        p in 0usize..12,
+        w in 1usize..12,
+    ) {
+        prop_assume!(x.abs() < 1e15);
+        prop_assert_eq!(texto(&format!("format({x:e}, \".{p}f\")")), format!("{x:.p$}"));
+        prop_assert_eq!(texto(&format!("format({k}, \"0{w}d\")")), format!("{k:0w$}"));
+        prop_assert_eq!(texto(&format!("format({k}, \"+0{w}d\")")), format!("{k:+0w$}"));
+        prop_assert_eq!(texto(&format!("format({k}, \"{w}d\")")), format!("{k:>w$}"));
+        let r = numero(&format!("str2double(format({x:e}, \".17g\"))"));
+        prop_assert_eq!(r.to_bits(), x.to_bits());
     }
 
     /// `str2double` lê de volta o que o Rust escreve de qualquer `f64` finito (ida e volta

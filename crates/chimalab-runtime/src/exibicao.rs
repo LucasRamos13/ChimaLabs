@@ -396,9 +396,13 @@ pub fn com_nome(nome: &str, o: &Obj) -> String {
     t
 }
 
-/// Especificação de formato de f-string: `[<>^][largura][.precisão][f|e|g|d|s]`.
+/// Especificação de formato de f-string: `[<>^][+][0][largura][.precisão][f|e|g|d|s]`.
 struct Spec {
     alinha: Option<char>,
+    /// `+`: sinal também nos não negativos.
+    sinal: bool,
+    /// `0`: completa cada número com zeros depois do sinal até a largura.
+    zeros: bool,
     largura: usize,
     precisao: Option<usize>,
     tipo: Option<char>,
@@ -414,6 +418,8 @@ fn le_spec(s: &str) -> Result<Spec, String> {
         }
         _ => None,
     };
+    let sinal = c.next_if_eq(&'+').is_some();
+    let zeros = c.next_if_eq(&'0').is_some();
     let mut largura = String::new();
     while let Some(&d) = c.peek().filter(|d| d.is_ascii_digit()) {
         largura.push(d);
@@ -436,8 +442,15 @@ fn le_spec(s: &str) -> Result<Spec, String> {
     if precisao.is_some_and(|p| p > 30) || largura.len() > 3 {
         return Err(invalido());
     }
+    if zeros && (largura.is_empty() || alinha.is_some()) {
+        return Err(format!(
+            "formato `{s}`: o `0` completa com zeros até a largura (ex.: `05d`) e não combina com alinhamento"
+        ));
+    }
     Ok(Spec {
         alinha,
+        sinal,
+        zeros,
         largura: largura.parse().unwrap_or(0),
         precisao,
         tipo,
@@ -445,6 +458,34 @@ fn le_spec(s: &str) -> Result<Spec, String> {
 }
 
 fn formata_num(x: f64, sp: &Spec) -> Result<String, String> {
+    let s = formata_num_sem_sinal(x, sp)?;
+    let s = if sp.sinal && !s.starts_with('-') && !x.is_nan() {
+        format!("+{s}")
+    } else {
+        s
+    };
+    Ok(match (sp.zeros, x.is_finite()) {
+        (true, true) => com_zeros(&s, sp.largura),
+        // Inf e NaN não ganham zeros: só a largura, com espaços.
+        (true, false) => format!("{s:>w$}", w = sp.largura),
+        _ => s,
+    })
+}
+
+/// Zeros entre o sinal e os algarismos até `largura` caracteres.
+fn com_zeros(s: &str, largura: usize) -> String {
+    let n = s.chars().count();
+    if n >= largura {
+        return s.to_string();
+    }
+    let (sinal, resto) = match s.chars().next() {
+        Some(c @ ('-' | '+')) => (c.to_string(), &s[1..]),
+        _ => (String::new(), s),
+    };
+    format!("{sinal}{}{resto}", "0".repeat(largura - n))
+}
+
+fn formata_num_sem_sinal(x: f64, sp: &Spec) -> Result<String, String> {
     if !x.is_finite() {
         return Ok(numero(x));
     }
@@ -492,6 +533,9 @@ pub fn em_fstring(o: &Obj, formato: Option<&str>) -> Result<String, String> {
         f => return Ok(descreve_funcao(f)),
     };
     let sp = le_spec(formato.unwrap_or(""))?;
+    if (sp.zeros || sp.sinal) && matches!(v, Value::Char(_) | Value::Logical(_) | Value::Complex(_)) {
+        return Err("`+` e `0` valem só para números reais".into());
+    }
     if let Value::Char(a) = v {
         if sp.tipo.is_some_and(|t| t != 's') || sp.precisao.is_some() {
             return Err("textos só aceitam largura e alinhamento (`>10`, `<10`, `^10`, `s`)".into());
@@ -510,7 +554,14 @@ pub fn em_fstring(o: &Obj, formato: Option<&str>) -> Result<String, String> {
             Value::Int(d) => {
                 let x = d.to_i128()[k];
                 match sp.tipo {
-                    None | Some('d') if sp.precisao.is_none() => Ok(x.to_string()),
+                    None | Some('d') if sp.precisao.is_none() => {
+                        let t = if sp.sinal && x >= 0 {
+                            format!("+{x}")
+                        } else {
+                            x.to_string()
+                        };
+                        Ok(if sp.zeros { com_zeros(&t, sp.largura) } else { t })
+                    }
                     _ => formata_num(x as f64, &sp),
                 }
             }
@@ -547,5 +598,6 @@ pub fn em_fstring(o: &Obj, formato: Option<&str>) -> Result<String, String> {
         }
         format!("[{}]", linhas.join("; "))
     };
-    Ok(alinha(s, &sp, '>'))
+    // Com `0`, a largura já valeu para cada número.
+    Ok(if sp.zeros { s } else { alinha(s, &sp, '>') })
 }
