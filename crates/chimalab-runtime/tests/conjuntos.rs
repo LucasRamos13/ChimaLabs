@@ -370,3 +370,104 @@ proptest! {
         prop_assert_eq!(linhas(&d, &v), como(ordena(a.clone()).into_iter().filter(|r| !sb.contains(r)).collect()));
     }
 }
+
+/// `sortrows` e `issorted` (F020).
+#[test]
+fn sortrows_e_issorted() {
+    let it = roda("B, i = sortrows([3 1; 1 2; 3 0; 1 1])");
+    assert_eq!(var(&it, "B").1, [1.0, 1.0, 3.0, 3.0, 1.0, 2.0, 0.0, 1.0]);
+    assert_eq!(var(&it, "i"), (vec![4, 1], vec![4.0, 2.0, 3.0, 1.0]));
+    // Só a coluna 1, decrescente: empates na ordem original (estável).
+    assert_eq!(
+        ans("sortrows([3 1; 1 2; 3 0; 1 1], -1)").1,
+        [3.0, 3.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0]
+    );
+    assert_eq!(
+        ans("sortrows([3 1; 1 2; 3 0; 1 1], [1 -2])").1,
+        [1.0, 1.0, 3.0, 3.0, 2.0, 1.0, 1.0, 0.0]
+    );
+    // "descend" inverte todas as colunas (as negativas voltam a crescer); NaN sempre no fim.
+    let (_, v) = ans("sortrows([3 1; NaN 2; 1 0], \"descend\")");
+    assert!(v[0] == 3.0 && v[1] == 1.0 && v[2].is_nan(), "{v:?}");
+    assert_eq!(
+        ans("sortrows([1 2; 1 1; 0 5], -2, \"descend\")").1,
+        [1.0, 1.0, 0.0, 1.0, 2.0, 5.0]
+    );
+    assert_eq!(ans("sortrows([2 1; 1 2], \"ascend\")").1, [1.0, 2.0, 2.0, 1.0]);
+    // Classes, complexos, vazios.
+    match roda("B = sortrows([\"ba\"; \"ab\"; \"aa\"])").variavel("B") {
+        Some(Obj::Array(Value::Char(c))) => assert_eq!(c.as_slice(), ['a', 'a', 'b', 'a', 'b', 'a']),
+        o => panic!("{o:?}"),
+    }
+    assert_eq!(ans("sortrows([2i; -1; 1])").1, [1.0, -1.0, 0.0]);
+    assert_eq!(ans("sortrows(int8([5 1; -3 2]))").1, [-3.0, 5.0, 2.0, 1.0]);
+    assert_eq!(ans("sortrows(zeros(0, 3))").0, [0, 3]);
+    assert_eq!(ans("sortrows([4 3 1])").1, [4.0, 3.0, 1.0]);
+    // issorted.
+    for (src, esperado) in [
+        ("issorted([1 2 2 NaN])", 1.0),
+        ("issorted([1; 2; 3])", 1.0),
+        ("issorted([3 1])", 0.0),
+        ("issorted([NaN 1])", 0.0),
+        ("issorted([3 1 NaN], \"descend\")", 1.0),
+        ("issorted([1 3], \"descend\")", 0.0),
+        ("issorted([])", 1.0),
+        ("issorted(5)", 1.0),
+        ("issorted([1 2; 1 3; 2 0], \"rows\")", 1.0),
+        ("issorted([1 2; 1 1], \"rows\")", 0.0),
+        ("issorted([2 0; 1 9], \"rows\", \"descend\")", 1.0),
+        ("issorted([1 2; 1 2], \"rows\")", 1.0),
+        ("issorted([1i 2 -3])", 1.0),
+        ("issorted(\"abc\")", 1.0),
+    ] {
+        assert_eq!(ans(src).1, [esperado], "{src}");
+    }
+    for src in [
+        "sortrows([3 1; 1 2], 3)",
+        "sortrows([3 1; 1 2], 0)",
+        "sortrows([3 1; 1 2], 1.5)",
+        "sortrows([3 1; 1 2], \"x\")",
+        "sortrows(ones(2, 2, 2))",
+        "sortrows([1 2], 1, 2, 3)",
+        "issorted([1 2; 3 4])",
+        "issorted([1 2], \"x\")",
+        "issorted([1 2], 1)",
+        "issorted(ones(2, 2, 2), \"rows\")",
+    ] {
+        assert_eq!(erro(src).0, ARG, "{src}");
+    }
+    let m = erro("sortrows([3 1; 1 2], 3)").1;
+    assert!(m.contains("de 1 a 2 (negativo: decrescente), veio 3"), "{m}");
+}
+
+proptest! {
+    /// `sortrows` contra `sort_by` estável do Rust com as colunas pedidas (sinal = sentido), e
+    /// `issorted` do resultado; os índices reconstroem B a partir de A.
+    #[test]
+    fn sortrows_contra_rust(
+        a in proptest::collection::vec(proptest::collection::vec(-2i64..3, 3), 1..10),
+        cols in proptest::collection::vec((0usize..3, any::<bool>()), 1..4),
+    ) {
+        let ma = matriz(&a);
+        let lc = cols
+            .iter()
+            .map(|&(c, d)| format!("{}{}", if d { "-" } else { "" }, c + 1))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let it = roda(&format!(
+            "B, i = sortrows({ma}, [{lc}])\nok = isequal({ma}[i, :], B)\ntodas = issorted(sortrows({ma}), \"rows\")\n"
+        ));
+        let mut esperado = a.clone();
+        esperado.sort_by(|x, y| {
+            cols.iter()
+                .map(|&(c, d)| if d { y[c].cmp(&x[c]) } else { x[c].cmp(&y[c]) })
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let (d, v) = var(&it, "B");
+        let como: Vec<Vec<f64>> = esperado.iter().map(|r| r.iter().map(|&x| x as f64).collect()).collect();
+        prop_assert_eq!(linhas(&d, &v), como);
+        prop_assert_eq!(var(&it, "ok").1, vec![1.0]);
+        prop_assert_eq!(var(&it, "todas").1, vec![1.0]);
+    }
+}

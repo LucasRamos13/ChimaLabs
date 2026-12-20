@@ -40,6 +40,8 @@ Complexos ainda não são aceitos. Vazio: NaN.
 |---|---|
 | `sort(v)`, `s, i = sort(v)` | ordem crescente, estável, NaN no fim; `v[i]` é `s` |
 | `sort(v, d)`, `sort(v, "descend")`, `sort(v, d, "descend")` | ao longo da dimensão d; decrescente (NaN continua no fim) |
+| `sortrows(A)`, `B, i = sortrows(A, cols)`, `sortrows(A, "descend")` | linhas em ordem lexicográfica, estável; `cols` lista as colunas a comparar, na ordem (negativa: decrescente); `"descend"` inverte todas; NaN no fim; `A[i, :]` é `B` |
+| `issorted(v)`, `issorted(v, "descend")`, `issorted(A, "rows")` | verdadeiro se já está na ordem que `sort` (ou `sortrows`) daria |
 | `find(x)`, `find(x, k)` | índices lineares (base 1) dos não nulos (NaN conta), os k primeiros; linha para vetor linha, coluna para o resto |
 | `reshape(x, r, c, …)`, `reshape(x, [r c])` | mesma ordem de coluna, outra forma; uma dimensão pode ser `-1` (inferida, como no Python) |
 | `diag(v)`, `diag(v, k)` | matriz com o vetor na k-ésima diagonal (k > 0 acima) |

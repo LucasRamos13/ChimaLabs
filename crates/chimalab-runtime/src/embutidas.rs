@@ -61,6 +61,8 @@ const NOMES: &[&str] = &[
     "cumsum",
     "cumprod",
     "sort",
+    "sortrows",
+    "issorted",
     "find",
     "reshape",
     "diag",
@@ -1024,6 +1026,23 @@ impl Chaves {
         })
     }
 
+    fn nan(&self, k: usize) -> bool {
+        match self {
+            Chaves::Real(x) => x[k].is_nan(),
+            Chaves::Complexa(z) => z[k].is_nan(),
+            Chaves::Inteira(_) => false,
+        }
+    }
+
+    /// Como [`Chaves::compara`], invertida em `desc`, mas com NaN sempre no fim.
+    fn compara_em(&self, i: usize, j: usize, desc: bool) -> std::cmp::Ordering {
+        if desc && !self.nan(i) && !self.nan(j) {
+            self.compara(j, i)
+        } else {
+            self.compara(i, j)
+        }
+    }
+
     /// Ordem crescente dos elementos `i` e `j` (estável quando iguais). NaN fica depois de
     /// tudo; −0 e 0 são iguais. Complexos: pelo módulo e, no empate, pelo argumento em
     /// (−π, π] (com a parte imaginária −0 lida como +0, para −1 − 0i e −1 + 0i ficarem juntos).
@@ -1066,19 +1085,7 @@ fn ordena(v: &Value, d: usize, desc: bool, n: &Node) -> Result<(Value, Value), E
             let pos: Vec<usize> = (0..nd).map(|k| i + passo * (k + nd * o)).collect();
             let mut ordem: Vec<usize> = (0..nd).collect();
             // Estável; NaN sempre no fim, nas duas ordens.
-            ordem.sort_by(|&a, &b| {
-                let (i, j) = (pos[a], pos[b]);
-                let nan = |k: usize| match &chaves {
-                    Chaves::Real(x) => x[k].is_nan(),
-                    Chaves::Complexa(z) => z[k].is_nan(),
-                    Chaves::Inteira(_) => false,
-                };
-                if desc && !nan(i) && !nan(j) {
-                    chaves.compara(j, i)
-                } else {
-                    chaves.compara(i, j)
-                }
-            });
+            ordem.sort_by(|&a, &b| chaves.compara_em(pos[a], pos[b], desc));
             for (k, &o_) in ordem.iter().enumerate() {
                 perm[pos[k]] = pos[o_];
                 ind[pos[k]] = (o_ + 1) as f64;
@@ -1917,6 +1924,106 @@ pub fn chama(
             }
             let (s, i) = ordena(v, d, desc, n)?;
             Ok(vec![Obj::Array(s), Obj::Array(i)])
+        }
+        "sortrows" => {
+            conta(nome, &pos, 1, 3, n)?;
+            let v = arr(&pos[0], n)?;
+            let (nl, nc) = forma_linhas(v, nome, n)?;
+            let mut colunas: Vec<(usize, bool)> = (0..nc).map(|c| (c, false)).collect();
+            let mut inverte = false;
+            for o in &pos[1..] {
+                match o {
+                    Obj::Array(Value::Char(_)) => match texto(o, "a ordem", n)?.as_str() {
+                        "ascend" => inverte = false,
+                        "descend" => inverte = true,
+                        _ => {
+                            return Err(err(
+                                "chimalab:execucao:argumentos",
+                                "a ordem é \"ascend\" ou \"descend\"",
+                                n,
+                            ));
+                        }
+                    },
+                    _ => {
+                        let cs = arr(o, n)?.to_f64s().map_err(|e| de_runtime(e, n))?;
+                        colunas = cs
+                            .iter()
+                            .map(|&c| {
+                                if c.fract() == 0.0 && c != 0.0 && c.abs() <= nc as f64 {
+                                    Ok((c.abs() as usize - 1, c < 0.0))
+                                } else {
+                                    Err(err(
+                                        "chimalab:execucao:argumentos",
+                                        format!(
+                                            "as colunas de `sortrows` são inteiros de 1 a {nc} (negativo: decrescente), veio {}",
+                                            exibicao::numero(c)
+                                        ),
+                                        n,
+                                    ))
+                                }
+                            })
+                            .collect::<Result<_, _>>()?;
+                    }
+                }
+            }
+            let chaves = Chaves::de(v, n)?;
+            let mut ordem: Vec<usize> = (0..nl).collect();
+            ordem.sort_by(|&a, &b| {
+                for &(c, desc) in &colunas {
+                    let o = chaves.compara_em(a + c * nl, b + c * nl, desc != inverte);
+                    if o.is_ne() {
+                        return o;
+                    }
+                }
+                std::cmp::Ordering::Equal
+            });
+            Ok(vec![
+                Obj::Array(seleciona_linhas(v, &ordem, n)?),
+                Obj::Array(coluna_de_indices(&ordem)),
+            ])
+        }
+        "issorted" => {
+            conta(nome, &pos, 1, 3, n)?;
+            let v = arr(&pos[0], n)?;
+            let (mut desc, mut linhas) = (false, false);
+            for o in &pos[1..] {
+                match texto(o, "a opção de `issorted`", n)?.as_str() {
+                    "ascend" => desc = false,
+                    "descend" => desc = true,
+                    "rows" => linhas = true,
+                    t => {
+                        return Err(err(
+                            "chimalab:execucao:argumentos",
+                            format!("`issorted` aceita \"ascend\", \"descend\" e \"rows\", veio \"{t}\""),
+                            n,
+                        ));
+                    }
+                }
+            }
+            let chaves = Chaves::de(v, n)?;
+            let ok = if linhas {
+                let (nl, nc) = forma_linhas(v, nome, n)?;
+                (1..nl).all(|r| {
+                    (0..nc)
+                        .map(|c| chaves.compara_em(r - 1 + c * nl, r + c * nl, desc))
+                        .find(|o| o.is_ne())
+                        .is_none_or(|o| o.is_lt())
+                })
+            } else {
+                let d = v.dims();
+                if v.numel() > 1 && d.iter().filter(|&&k| k != 1).count() > 1 {
+                    return Err(err(
+                        "chimalab:execucao:argumentos",
+                        format!(
+                            "`issorted` recebe um vetor (ou uma matriz com \"rows\"), veio {}",
+                            exibicao::tamanho(d)
+                        ),
+                        n,
+                    ));
+                }
+                (1..v.numel()).all(|k| chaves.compara_em(k - 1, k, desc).is_le())
+            };
+            Ok(vec![logico(ok)])
         }
         "find" => {
             conta(nome, &pos, 1, 2, n)?;
