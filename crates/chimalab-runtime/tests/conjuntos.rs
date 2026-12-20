@@ -23,9 +23,13 @@ fn erro(src: &str) -> (String, String) {
     (e.id, e.mensagem)
 }
 
-/// Forma e elementos (coluna a coluna) de uma variável numérica ou lógica.
+/// Forma e elementos (coluna a coluna) de uma variável numérica ou lógica; de um complexo, as
+/// partes reais.
 fn var(it: &Interpretador, nome: &str) -> (Vec<usize>, Vec<f64>) {
     match it.variavel(nome) {
+        Some(Obj::Array(Value::Complex(c))) => {
+            (c.dims().to_vec(), c.as_slice().iter().map(|z| z.re).collect())
+        }
         Some(Obj::Array(v)) => (v.dims().to_vec(), v.to_f64s().unwrap()),
         o => panic!("{nome}: {o:?}"),
     }
@@ -213,13 +217,97 @@ fn erros() {
         assert_eq!(i, "chimalab:runtime:dimensoesIncompativeis", "{src}");
         assert!(m.contains("2 e 3 colunas"), "{m}");
     }
-    assert_eq!(
-        erro("unique([1i 2], \"rows\")").0,
-        "chimalab:execucao:classeNaoSuportada"
-    );
+}
+
+/// Complexos: ordem pelo módulo e, no empate, pelo argumento em (−π, π]; igualdade exata nas
+/// duas partes; parte imaginária nula vale como o real.
+#[test]
+fn complexos() {
+    let it = roda("s, i = sort([3+4i, -5, 1i, NaN, 2, -1-0i, -1+0i])");
+    assert_eq!(var(&it, "i").1, [3.0, 6.0, 7.0, 5.0, 1.0, 2.0, 4.0]);
+    // Decrescente: NaN continua no fim; empates de módulo pelo argumento, invertido.
+    let it = roda("s, i = sort([1i, NaN, -1i, 2], \"descend\")");
+    assert_eq!(var(&it, "i").1, [4.0, 1.0, 3.0, 2.0]);
+    // Ao longo de uma dimensão.
+    let it = roda("s, i = sort([1i 2; -3 1], 2)");
+    assert_eq!(var(&it, "i").1, [1.0, 2.0, 2.0, 1.0]);
+    let it = roda("u, i, j = unique([1+1i, 2, 1+1i, 2+0i, NaN*1i, NaN*1i])");
+    assert_eq!(var(&it, "i").1, [1.0, 2.0, 5.0, 6.0]);
+    assert_eq!(var(&it, "j").1, [1.0, 2.0, 1.0, 2.0, 3.0, 4.0]);
+    let it = roda("tf, loc = ismember([1i 2 3 -1i], [3 1i])");
+    assert_eq!(var(&it, "loc").1, [2.0, 0.0, 1.0, 0.0]);
+    // Complexo com parte imaginária nula é igual ao real, inclusive a inteiros.
+    assert_eq!(ans("ismember(int64(2), [2+0i 3i])").1, [1.0]);
+    assert_eq!(ans("ismember(conj(2 + 0i), 2)").1, [1.0]);
+    assert_eq!(ans("intersect([1i 2 3+1i], [3+1i 1i])").0, [1, 2]);
+    assert_eq!(ans("setdiff([1i 2], 2)").0, [1, 1]);
+    assert_eq!(ans("union([1i 2], [2 -1i], \"stable\")").0, [1, 3]);
+    assert_eq!(ans("unique([1i 2; 1i 2; 0 1], \"rows\")").0, [2, 2]);
+    // −1 − 0i e −1 + 0i: mesma chave e vizinhos na ordem. (O literal -1-0i dá parte
+    // imaginária +0; o −0 vem de `conj`, e a atribuição guarda −1 + 0i ao lado.)
+    let it = roda("v = conj([-1+0i, 1i])\nv[3] = -1 + 0i\nu = unique(v)\ns, i = sort(v)");
+    assert_eq!(var(&it, "u").0, [1, 2]);
+    assert_eq!(var(&it, "i").1, [2.0, 1.0, 3.0]);
+    // −0 na parte real (−1i é −0 − 1i) e na imaginária (conj de um array complexo).
+    assert_eq!(ans("ismember(-1i, conj(1i))").1, [1.0]);
+    assert_eq!(ans("ismember(conj([2+0i, 1i]), 2)").1, [1.0, 0.0]);
+    // NaN numa só parte também nunca é igual (nem a si mesmo).
+    assert_eq!(ans("unique([NaN + 1i, NaN + 1i, 1 + NaN*1i])").0, [1, 3]);
+    assert_eq!(ans("ismember(NaN + 1i, NaN + 1i)").1, [0.0]);
+}
+
+/// Inteiros sem representação exata em double ficam num domínio de chaves próprio: 2⁵³ + 1
+/// em int64 não é igual ao double cujos bits valem 2⁵³ + 1 (2⁻¹⁰²¹ + 2⁻¹⁰⁷³).
+#[test]
+fn chaves_de_inteiros_grandes_nao_colidem_com_bits_de_double() {
+    assert_eq!(ans("ismember(int64(2)^53 + 1, 2^-1021 + 2^-1073)").1, [0.0]);
+    assert_eq!(ans("ismember(int64(2)^53 + 1, int64(2)^53 + 1)").1, [1.0]);
+    assert_eq!(ans("ismember(int64(2)^53, 2^53)").1, [1.0]);
+}
+
+/// Literal complexo exato (partes pequenas e inteiras: sem arredondamento).
+fn complexo(re: i64, im: i64) -> String {
+    format!("({re} + ({im})*1i)")
 }
 
 proptest! {
+    /// `sort` de complexos: o resultado é a permutação dada pelos índices, com módulo não
+    /// decrescente e, nos empates de módulo, argumento não decrescente; `unique` contra um
+    /// `HashSet` das partes; `ismember` contra a busca linear.
+    #[test]
+    fn complexos_contra_oraculos(
+        a in proptest::collection::vec((-3i64..4, -3i64..4), 1..12),
+        b in proptest::collection::vec((-3i64..4, -3i64..4), 0..8),
+    ) {
+        let lit = |v: &[(i64, i64)]| format!("[{}]", v.iter().map(|&(r, i)| complexo(r, i)).collect::<Vec<_>>().join(", "));
+        let (la, lb) = (lit(&a), lit(&b));
+        let it = roda(&format!("s, i = sort({la})\nu = unique({la})\ntf, loc = ismember({la}, {lb})\n"));
+        let idx: Vec<usize> = var(&it, "i").1.iter().map(|&x| x as usize - 1).collect();
+        let mut vistos = idx.clone();
+        vistos.sort_unstable();
+        prop_assert_eq!(vistos, (0..a.len()).collect::<Vec<_>>());
+        let z: Vec<(f64, f64)> = idx.iter().map(|&k| (a[k].0 as f64, a[k].1 as f64)).collect();
+        if a.iter().all(|&(_, im)| im == 0) {
+            // Todas as partes imaginárias nulas: o array é real, em ordem numérica.
+            prop_assert!(z.windows(2).all(|w| w[0].0 <= w[1].0), "{:?}", z);
+        } else {
+            for w in z.windows(2) {
+            let (m0, m1) = (w[0].0.hypot(w[0].1), w[1].0.hypot(w[1].1));
+            prop_assert!(m0 <= m1, "{:?}", z);
+            if m0 == m1 {
+                prop_assert!(w[0].1.atan2(w[0].0) <= w[1].1.atan2(w[1].0), "{:?}", z);
+            }
+            }
+        }
+        let distintos: HashSet<(i64, i64)> = a.iter().copied().collect();
+        prop_assert_eq!(var(&it, "u").1.len(), distintos.len());
+        let loc: Vec<f64> = a
+            .iter()
+            .map(|x| b.iter().position(|y| y == x).map_or(0.0, |k| (k + 1) as f64))
+            .collect();
+        prop_assert_eq!(var(&it, "loc").1, loc);
+    }
+
     /// "stable" contra a primeira ocorrência; `u[j]` reconstrói o vetor e `v[i]` é `u`.
     #[test]
     fn stable_contra_primeira_ocorrencia(

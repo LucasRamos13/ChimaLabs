@@ -47,7 +47,7 @@ Complexos ainda não são aceitos. Vazio: NaN.
 | `diff(x)`, `diff(x, k)`, `diff(x, k, d)` | diferenças sucessivas de ordem k ao longo da primeira dimensão diferente de 1 (ou de d) |
 | `flip(x)`, `flip(x, d)` | inverte a ordem ao longo da primeira dimensão diferente de 1 (ou de d) |
 
-Todas mantêm a classe do valor (inteiros, lógicos e caracteres continuam como eram). `sort` de complexos ainda não é suportado.
+Todas mantêm a classe do valor (inteiros, lógicos e caracteres continuam como eram). Complexos se ordenam pelo módulo e, no empate, pelo argumento em (−π, π]: `sort([2, -1, 1i])` dá `[1i, -1, 2]`. Nessa ordem, uma parte imaginária −0 conta como +0. NaN (em qualquer parte) fica no fim.
 
 ## 6.3.2 Conjuntos
 | Função | Resultado |
@@ -56,7 +56,7 @@ Todas mantêm a classe do valor (inteiros, lógicos e caracteres continuam como 
 | `ismember(a, s)`, `tf, loc = ismember(a, s)` | lógico da forma de `a`; `loc` é a primeira posição em `s` (0 se não está); NaN nunca é membro |
 | `union(a, b)`, `intersect(a, b)`, `setdiff(a, b)` | ordenados e sem repetição; NaN de `a` fica na união e na diferença, nunca na interseção |
 
-Comparação exata entre classes (`ismember(int8(3), [1 2 3])` é verdadeiro; um `int64` sem representação exata em `double` não é igual a nenhum `double`). Linha para vetor linha; coluna para o resto (nas operações binárias, coluna só se as duas entradas forem colunas).
+Comparação exata entre classes e com complexos, nas duas partes; um complexo com parte imaginária nula é igual ao real (`ismember(int8(3), [1 2 3])` é verdadeiro; um `int64` sem representação exata em `double` não é igual a nenhum `double`). Linha para vetor linha; coluna para o resto (nas operações binárias, coluna só se as duas entradas forem colunas).
 
 Opções, em textos depois dos dados, em qualquer ordem:
 - `"stable"`: em `unique`, `union`, `intersect` e `setdiff`, o resultado segue a ordem da primeira ocorrência (em `a`, ou em `[a b]` na união) em vez da ordem crescente. `"sorted"` é o padrão e pode ser escrito.

@@ -1326,7 +1326,6 @@ fn embutidas_de_arrays() {
     assert_eq!(valor(&it, "l").class().name(), "logical");
     // Erros.
     for (src, id) in [
-        ("sort([1 1i])", "chimalab:execucao:classeNaoSuportada"),
         ("sort([1 2], 'x')", "chimalab:execucao:argumentos"),
         ("sort([1 2], 0)", "chimalab:execucao:argumentos"),
         ("reshape(1:6, 4, 2)", "chimalab:runtime:dimensoesIncompativeis"),
@@ -1992,10 +1991,8 @@ fn f020_ca3_ismember_retorna_indices() {
     assert_eq!(valor(&it, "a").dims(), [3, 1], "duas colunas dão coluna");
     assert_eq!(valor(&it, "b").dims(), [1, 1]);
     assert_eq!(valor(&it, "c").class().name(), "int8");
-    assert_eq!(
-        erro("u = unique([1i 2])").0,
-        "chimalab:execucao:classeNaoSuportada"
-    );
+    // Complexos (desde 2026-12-20): ordem pelo módulo e argumento; ver tests/conjuntos.rs.
+    assert_eq!(valor(&roda("u = unique([2 1i 2])").0, "u").numel(), 2);
     assert_eq!(erro("u = ismember(1)").0, "chimalab:execucao:argumentos");
 }
 

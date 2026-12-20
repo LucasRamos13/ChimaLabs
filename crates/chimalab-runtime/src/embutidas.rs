@@ -804,25 +804,35 @@ fn acumula(v: &Value, d: usize, soma_: bool, n: &Node) -> Result<Value, ErroExec
     }
 }
 
+/// Chave exata de igualdade nas operações de conjunto: (parte real ou inteiro, bits da parte
+/// imaginária). Reais e inteiros exatos compartilham o domínio dos bits do double; inteiros sem
+/// representação exata ficam num domínio próprio; complexos só diferem de reais se a parte
+/// imaginária não for nula.
+type ChaveConj = (i128, u64);
+
 /// Chave de comparação exata de um elemento, a mesma para todas as classes: os bits do `f64`
 /// quando o valor é exato em `double` (−0 igual a +0), e um domínio à parte para inteiros que
 /// nenhum `double` representa; NaN nunca é igual a nada (`None`).
-fn chaves_de(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<i128>>, ErroExec> {
+fn chaves_de(v: &Value, n: &Node) -> Result<Vec<Option<ChaveConj>>, ErroExec> {
     match v {
-        Value::Complex(_) => Err(err(
-            "chimalab:execucao:classeNaoSuportada",
-            format!("`{nome}` de complexos ainda não é suportado"),
-            n,
-        )),
+        // Parte imaginária nula: a mesma chave do real (−0 vira +0 nas duas partes).
+        Value::Complex(c) => Ok(c
+            .as_slice()
+            .iter()
+            .map(|z| {
+                (!z.re.is_nan() && !z.im.is_nan())
+                    .then(|| (i128::from((z.re + 0.0).to_bits()), (z.im + 0.0).to_bits()))
+            })
+            .collect()),
         Value::Int(i) => Ok(i
             .to_i128()
             .into_iter()
             .map(|x| {
                 let f = x as f64;
                 if f as i128 == x {
-                    Some(i128::from((f + 0.0).to_bits()))
+                    Some((i128::from((f + 0.0).to_bits()), 0))
                 } else {
-                    Some((1i128 << 100) + x)
+                    Some(((1i128 << 100) + x, 0))
                 }
             })
             .collect()),
@@ -834,7 +844,7 @@ fn chaves_de(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<i128>>, ErroE
                 if x.is_nan() {
                     None
                 } else {
-                    Some(i128::from((x + 0.0).to_bits()))
+                    Some((i128::from((x + 0.0).to_bits()), 0))
                 }
             })
             .collect()),
@@ -843,8 +853,8 @@ fn chaves_de(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<i128>>, ErroE
 
 /// `unique`: posições (base 0) dos valores distintos em ordem crescente (NaN no fim, cada um
 /// distinto), a primeira ocorrência de cada um e, para cada elemento, o índice do seu valor.
-fn distintos(v: &Value, nome: &str, n: &Node) -> Result<(Vec<usize>, Vec<usize>), ErroExec> {
-    let chaves = chaves_de(v, nome, n)?;
+fn distintos(v: &Value, n: &Node) -> Result<(Vec<usize>, Vec<usize>), ErroExec> {
+    let chaves = chaves_de(v, n)?;
     let k = v.numel();
     let flat = remodela(v.clone(), &[k, 1]);
     let (_, idx) = ordena(&flat, 0, false, n)?;
@@ -942,11 +952,11 @@ fn forma_linhas(v: &Value, nome: &str, n: &Node) -> Result<(usize, usize), ErroE
 }
 
 /// Chave de cada linha (`None` se a linha tem NaN: nunca igual a outra).
-fn chaves_linhas(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<Vec<i128>>>, ErroExec> {
+fn chaves_linhas(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<Vec<ChaveConj>>>, ErroExec> {
     let (nl, nc) = forma_linhas(v, nome, n)?;
-    let k = chaves_de(v, nome, n)?;
+    let k = chaves_de(v, n)?;
     Ok((0..nl)
-        .map(|r| (0..nc).map(|c| k[r + c * nl]).collect::<Option<Vec<i128>>>())
+        .map(|r| (0..nc).map(|c| k[r + c * nl]).collect::<Option<Vec<ChaveConj>>>())
         .collect())
 }
 
@@ -955,22 +965,10 @@ fn chaves_linhas(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<Vec<i128>
 fn distintos_linhas(v: &Value, nome: &str, n: &Node) -> Result<(Vec<usize>, Vec<usize>), ErroExec> {
     let (nl, nc) = forma_linhas(v, nome, n)?;
     let chaves = chaves_linhas(v, nome, n)?;
-    let valores = match v {
-        Value::Int(i) => Chaves::Inteira(i.to_i128()),
-        outro => Chaves::Real(outro.to_f64s().map_err(|e| de_runtime(e, n))?),
-    };
+    let valores = Chaves::de(v, n)?;
     let compara = |a: usize, b: usize| {
         for c in 0..nc {
-            let (i, j) = (a + c * nl, b + c * nl);
-            let o = match &valores {
-                Chaves::Inteira(x) => x[i].cmp(&x[j]),
-                Chaves::Real(x) => match (x[i].is_nan(), x[j].is_nan()) {
-                    (true, true) => std::cmp::Ordering::Equal,
-                    (true, false) => std::cmp::Ordering::Greater,
-                    (false, true) => std::cmp::Ordering::Less,
-                    _ => x[i].partial_cmp(&x[j]).expect("sem NaN"),
-                },
-            };
+            let o = valores.compara(a + c * nl, b + c * nl);
             if o.is_ne() {
                 return o;
             }
@@ -1010,24 +1008,53 @@ fn forma_conjunto(linha: bool, k: usize) -> [usize; 2] {
     if linha { [1, k] } else { [k, 1] }
 }
 
-/// Chave de ordenação: inteiros exatos ou reais (complexos não se ordenam ainda).
+/// Chave de ordenação: inteiros exatos, reais ou complexos.
 enum Chaves {
     Real(Vec<f64>),
     Inteira(Vec<i128>),
+    Complexa(Vec<Complex64>),
+}
+
+impl Chaves {
+    fn de(v: &Value, n: &Node) -> Result<Self, ErroExec> {
+        Ok(match v {
+            Value::Complex(c) => Chaves::Complexa(c.as_slice().to_vec()),
+            Value::Int(i) => Chaves::Inteira(i.to_i128()),
+            outro => Chaves::Real(outro.to_f64s().map_err(|e| de_runtime(e, n))?),
+        })
+    }
+
+    /// Ordem crescente dos elementos `i` e `j` (estável quando iguais). NaN fica depois de
+    /// tudo; −0 e 0 são iguais. Complexos: pelo módulo e, no empate, pelo argumento em
+    /// (−π, π] (com a parte imaginária −0 lida como +0, para −1 − 0i e −1 + 0i ficarem juntos).
+    fn compara(&self, i: usize, j: usize) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let nan_por_ultimo = |a: bool, b: bool| match (a, b) {
+            (true, true) => Some(Ordering::Equal),
+            (true, false) => Some(Ordering::Greater),
+            (false, true) => Some(Ordering::Less),
+            _ => None,
+        };
+        match self {
+            Chaves::Inteira(x) => x[i].cmp(&x[j]),
+            Chaves::Real(x) => nan_por_ultimo(x[i].is_nan(), x[j].is_nan())
+                .unwrap_or_else(|| x[i].partial_cmp(&x[j]).expect("sem NaN")),
+            Chaves::Complexa(z) => {
+                let (a, b) = (z[i], z[j]);
+                nan_por_ultimo(a.is_nan(), b.is_nan()).unwrap_or_else(|| {
+                    let arg = |w: Complex64| Complex64::new(w.re, w.im + 0.0).arg();
+                    a.norm()
+                        .partial_cmp(&b.norm())
+                        .expect("sem NaN")
+                        .then_with(|| arg(a).partial_cmp(&arg(b)).expect("sem NaN"))
+                })
+            }
+        }
+    }
 }
 
 fn ordena(v: &Value, d: usize, desc: bool, n: &Node) -> Result<(Value, Value), ErroExec> {
-    let chaves = match v {
-        Value::Complex(_) => {
-            return Err(err(
-                "chimalab:execucao:classeNaoSuportada",
-                "sort de complexos ainda não é suportado",
-                n,
-            ));
-        }
-        Value::Int(i) => Chaves::Inteira(i.to_i128()),
-        outro => Chaves::Real(outro.to_f64s().map_err(|e| de_runtime(e, n))?),
-    };
+    let chaves = Chaves::de(v, n)?;
     let dims = v.dims().to_vec();
     let nd = dims.get(d).copied().unwrap_or(1);
     let passo: usize = dims[..d.min(dims.len())].iter().product();
@@ -1039,25 +1066,19 @@ fn ordena(v: &Value, d: usize, desc: bool, n: &Node) -> Result<(Value, Value), E
             let pos: Vec<usize> = (0..nd).map(|k| i + passo * (k + nd * o)).collect();
             let mut ordem: Vec<usize> = (0..nd).collect();
             // Estável; NaN sempre no fim, nas duas ordens.
-            match &chaves {
-                Chaves::Real(x) => ordem.sort_by(|&a, &b| {
-                    let (xa, xb) = (x[pos[a]], x[pos[b]]);
-                    match (xa.is_nan(), xb.is_nan()) {
-                        (true, true) => std::cmp::Ordering::Equal,
-                        (true, false) => std::cmp::Ordering::Greater,
-                        (false, true) => std::cmp::Ordering::Less,
-                        _ if desc => xb.partial_cmp(&xa).expect("sem NaN"),
-                        _ => xa.partial_cmp(&xb).expect("sem NaN"),
-                    }
-                }),
-                Chaves::Inteira(x) => ordem.sort_by(|&a, &b| {
-                    if desc {
-                        x[pos[b]].cmp(&x[pos[a]])
-                    } else {
-                        x[pos[a]].cmp(&x[pos[b]])
-                    }
-                }),
-            }
+            ordem.sort_by(|&a, &b| {
+                let (i, j) = (pos[a], pos[b]);
+                let nan = |k: usize| match &chaves {
+                    Chaves::Real(x) => x[k].is_nan(),
+                    Chaves::Complexa(z) => z[k].is_nan(),
+                    Chaves::Inteira(_) => false,
+                };
+                if desc && !nan(i) && !nan(j) {
+                    chaves.compara(j, i)
+                } else {
+                    chaves.compara(i, j)
+                }
+            });
             for (k, &o_) in ordem.iter().enumerate() {
                 perm[pos[k]] = pos[o_];
                 ind[pos[k]] = (o_ + 1) as f64;
@@ -1341,7 +1362,7 @@ pub fn chama(
                     Obj::Array(coluna_de_indices(&g)),
                 ]);
             }
-            let (primeiros, grupo) = distintos(v, nome, n)?;
+            let (primeiros, grupo) = distintos(v, n)?;
             let (primeiros, grupo) = if op.estavel {
                 estabiliza(primeiros, grupo)
             } else {
@@ -1394,7 +1415,7 @@ pub fn chama(
                     )),
                 ]);
             }
-            let (ca, cs) = (chaves_de(a, nome, n)?, chaves_de(s, nome, n)?);
+            let (ca, cs) = (chaves_de(a, n)?, chaves_de(s, n)?);
             let mut primeiro = std::collections::HashMap::new();
             for (k, c) in cs.iter().enumerate() {
                 if let Some(c) = c {
@@ -1454,7 +1475,7 @@ pub fn chama(
                     let base = a.cast(junto.class()).map_err(|e| de_runtime(e, n))?;
                     let (p, g) = distintos_linhas(&base, nome, n)?;
                     let p = if op.estavel { estabiliza(p, g).0 } else { p };
-                    let em_b: std::collections::HashSet<Vec<i128>> =
+                    let em_b: std::collections::HashSet<Vec<ChaveConj>> =
                         chaves_linhas(&b, nome, n)?.into_iter().flatten().collect();
                     let ca = chaves_linhas(&base, nome, n)?;
                     let quer = nome == "intersect";
@@ -1476,16 +1497,16 @@ pub fn chama(
             let junto = crate::horzcat(&[ra.clone(), rb.clone()]).map_err(|e| de_runtime(e, n))?;
             let (base, primeiros) = match nome {
                 "union" => {
-                    let (p, g) = distintos(&junto, nome, n)?;
+                    let (p, g) = distintos(&junto, n)?;
                     let p = if op.estavel { estabiliza(p, g).0 } else { p };
                     (junto, p)
                 }
                 _ => {
                     // Distintos de a, filtrados pela presença (intersect) ou ausência (setdiff) em b.
-                    let (p, g) = distintos(&ra, nome, n)?;
+                    let (p, g) = distintos(&ra, n)?;
                     let p = if op.estavel { estabiliza(p, g).0 } else { p };
-                    let (ca, cb) = (chaves_de(&ra, nome, n)?, chaves_de(&rb, nome, n)?);
-                    let em_b: std::collections::HashSet<i128> = cb.into_iter().flatten().collect();
+                    let (ca, cb) = (chaves_de(&ra, n)?, chaves_de(&rb, n)?);
+                    let em_b: std::collections::HashSet<ChaveConj> = cb.into_iter().flatten().collect();
                     let quer = nome == "intersect";
                     let p = p
                         .into_iter()
