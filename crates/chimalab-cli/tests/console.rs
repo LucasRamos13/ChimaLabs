@@ -286,3 +286,33 @@ fn ctrl_c_no_executavel_interrompe_o_laco() {
     assert!(erro.contains("execução interrompida"), "{erro}");
     assert!(erro.contains("x += 1") || erro.contains("while"), "{erro}");
 }
+
+/// 52.A, no executável: dois SIGINT durante uma conta longa dentro de uma embutida (o primeiro
+/// ainda não foi atendido, porque o laço da embutida não consulta o sinal) encerram o processo
+/// com o código 130 e a mensagem `interrompido`.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_duas_vezes_numa_embutida_encerra() {
+    let exe = env!("CARGO_BIN_EXE_chimalab");
+    // ~14 s num build de depuração; o teste termina em menos de 1 s.
+    let filho = Command::new(exe)
+        .args(["-c", "x = sort(rand(1, 1e7));\n"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let sinal = || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let ok = Command::new("kill")
+            .args(["-INT", &filho.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(ok.success());
+    };
+    sinal();
+    sinal();
+    let o = filho.wait_with_output().unwrap();
+    let erro = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(130), "{erro}");
+    assert!(erro.contains("chimalab: interrompido"), "{erro}");
+}
