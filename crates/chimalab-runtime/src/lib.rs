@@ -8,6 +8,7 @@ mod ajuda;
 mod aleatorios;
 mod algebra;
 pub mod avaliador;
+mod bits;
 mod concat;
 mod conteineres;
 mod dicionario;

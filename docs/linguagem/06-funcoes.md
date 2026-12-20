@@ -58,6 +58,20 @@ Todas mantêm a classe do valor (inteiros, lógicos e caracteres continuam como 
 
 Comparação exata entre classes (`ismember(int8(3), [1 2 3])` é verdadeiro; um `int64` sem representação exata em `double` não é igual a nenhum `double`). Linha para vetor linha; coluna para o resto (nas operações binárias, coluna só se as duas entradas forem colunas).
 
+## 6.3.3 Bits
+| Função | Resultado |
+|---|---|
+| `bitand(a, b)`, `bitor(a, b)`, `bitxor(a, b)` | e, ou e ou exclusivo bit a bit |
+| `bitcmp(a)` | complemento (todos os bits da largura invertidos) |
+| `bitshift(a, k)` | desloca k bits: à esquerda se k > 0, à direita se k < 0 |
+| `bitget(a, p)` | o bit da posição p (1 é o menos significativo), 0 ou 1 |
+| `bitset(a, p)`, `bitset(a, p, b)` | a com o bit p ligado (ou igual a b, 0 ou 1) |
+
+- Cada valor é visto como o padrão de bits da sua classe. Inteiros usam a largura da classe (8 a 64 bits); os com sinal usam complemento de dois, então `bitcmp(int8(5))` é −6 e `bitget(int8(-1), 8)` é 1. `double`, lógico e caractere valem como inteiros não negativos de 53 bits (até 2⁵³ − 1, todos exatos), e o resultado é `double`.
+- Uma classe inteira se impõe ao `double` do outro operando, que precisa caber nela; duas classes inteiras diferentes são erro (`classesIncompativeis`). Valores negativos, fracionários, NaN ou Inf em `double`, e complexos ou `single`, também são erro.
+- À esquerda, os bits que saem da largura se perdem: `bitshift(int8(64), 1)` é −128, e não satura como `int8(64) * 2`. À direita, o deslocamento repete o bit de sinal, isto é, divide por 2ᵏ arredondando para baixo: `bitshift(int8(-7), -1)` é −4.
+- Todas trabalham elemento a elemento com expansão de dimensões unitárias.
+
 ## 6.4 Elementares (elemento a elemento)
 `abs sqrt exp log log10 log2 sin cos tan asin acos atan sinh cosh tanh floor ceil round fix sign mod rem atan2 hypot`.
 - `sqrt`, `log`, `log10` e `log2` de negativos, e `asin`/`acos` fora de [−1, 1], dão complexos no ramo principal; funções de complexos usam o ramo principal.
