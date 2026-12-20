@@ -759,3 +759,79 @@ fn funcoes_de_texto_sobre_listas() {
     // split e join não se aplicam elemento a elemento.
     assert_eq!(id("split({\"a b\"})"), "chimalab:execucao:argumentos");
 }
+
+/// Respostas à mutação do código de dezembro (`--in-diff`, 2026-12-20): cada caso falharia com
+/// um mutante sobrevivente da rodada.
+#[test]
+fn mutacao_dezembro_listas_e_registros() {
+    // `Obj::tipo` diz "um registro" (e não "uma função") nas mensagens.
+    let (i, m) = erro("residue({a = 1}, 1)");
+    assert_eq!(i, "chimalab:execucao:esperavaArray");
+    assert!(m.contains("veio um registro"), "{m}");
+    // Nome de campo: texto de uma linha só (matriz de caracteres de 2 linhas é recusada).
+    assert_eq!(id("r = {a = 1}\nr[['ab'; 'cd']]"), "chimalab:execucao:argumentos");
+    assert_eq!(
+        id("r = {a = 1}\nr[['ab'; 'cd']] = 2"),
+        "chimalab:execucao:argumentos"
+    );
+    assert_eq!(
+        id("r = {a = 1}\nisfield(r, ['ab'; 'cd'])"),
+        "chimalab:execucao:argumentos"
+    );
+    // Chamar com parênteses um array que não é nome (membro), em atribuição de várias saídas.
+    let (i, m) = erro("r = {f = [1 2]}\na, b = r.f(1)");
+    assert_eq!(i, "chimalab:execucao:chamarArray");
+    assert!(m.contains("arrays se indexam com colchetes"), "{m}");
+    // Sugestão de campo: até 2 edições em nomes com mais de 4 letras, 1 nos curtos.
+    let m = erro("r = {abcde = 1}\nr.abxye").1;
+    assert!(m.contains("você quis dizer `abcde`"), "{m}");
+    let m = erro("r = {ab = 1}\nr.xy").1;
+    assert!(!m.contains("quis dizer"), "{m}");
+    // `navega` acha o elemento certo de uma lista 2-D (posição linear coluna a coluna) para
+    // resolver `end` e saber se o elemento é registro.
+    let base = "c = {1, [10 20 30]; {x = 1}, 4}\n";
+    assert_eq!(
+        num(&format!("{base}c[3][end] = 99\ny = c[1, 2]"), "y"),
+        [10.0, 20.0, 99.0]
+    );
+    assert_eq!(
+        num(&format!("{base}c[1, 2][end] = 99\ny = c[1, 2]"), "y"),
+        [10.0, 20.0, 99.0]
+    );
+    assert_eq!(
+        num(&format!("{base}c[2, 1][\"x\"] = 5\ny = c[2, 1].x"), "y"),
+        [5.0]
+    );
+    assert_eq!(
+        num(&format!("{base}c[2, 2][end + 1] = 5\ny = c[2, 2]"), "y"),
+        [4.0, 5.0]
+    );
+    // Fora dos limites: o elemento ainda não existe, e `end` vale 0 (não o de outro elemento).
+    assert_eq!(
+        num(&format!("{base}c[3, 1][end + 1] = 7\ny = c[3, 1]"), "y"),
+        [7.0]
+    );
+    // Array vazio num caminho: vira lista só se ainda há passos depois do índice ou se o valor
+    // não é array.
+    match obj("r = {x = []}\nr.x[2] = 5\ny = r.x", "y") {
+        Obj::Array(v) => assert_eq!(v.to_f64s().unwrap(), [0.0, 5.0]),
+        o => panic!("{o:?}"),
+    }
+    match obj("x = []\nx[2].a = 1", "x") {
+        Obj::Lista(l) => assert_eq!(l.dims(), [1, 2]),
+        o => panic!("{o:?}"),
+    }
+    assert_eq!(num("x = []\nx[2].a = 1\ny = x[2].a", "y"), [1.0]);
+    // Exibição: até 20 elementos a lista aparece inteira; com 21, resumida.
+    let lista = |n: usize| {
+        let itens: Vec<String> = (1..=n).map(|k| k.to_string()).collect();
+        format!("c = {{{}}}", itens.join(", "))
+    };
+    let t = console(&lista(20));
+    assert!(
+        !t.contains('⋮') && t.contains("[20] 20") && t.contains("[10] 10"),
+        "{t}"
+    );
+    let t = console(&lista(21));
+    assert!(t.contains('⋮') && !t.contains("[10] 10"), "{t}");
+}

@@ -2248,6 +2248,34 @@ fn polinomios_poly_deconv_residue() {
         "resíduos não conjugados"
     );
     assert_eq!(erro("invres(NaN, 1)\n").0, "chimalab:linalg:valoresNaoFinitos");
+    // Polo real com resíduo complexo também não dá polinômio real.
+    assert_eq!(erro("invres(1i, 1)\n").0, arg, "resíduo complexo em polo real");
+    // Pares conjugados reconhecidos com tolerância relativa (polos de módulo ~141 e
+    // conjugação inexata em 1e-9): aceito, dá polinômio real.
+    let (_, r) = roda("b, a = invres([1+1i; 1-1i], [100+100i; 100-100.000000001i])\n");
+    assert!(r.erro.is_none(), "{:?}", r.erro);
+    // Polos conjugados com resíduos reais: 1/(s − i) + 1/(s + i) = 2s/(s² + 1).
+    let (it, _) = roda("b, a = invres([1; 1], [1i; -1i])\n");
+    let num = |nome: &str| match it.variavel(nome) {
+        Some(Obj::Array(v)) => v.to_f64s().unwrap(),
+        o => panic!("{o:?}"),
+    };
+    assert_eq!((num("b"), num("a")), (vec![2.0, 0.0], vec![1.0, 0.0, 1.0]));
+    assert_eq!(erro("polyvalm([1 2], ones(2, 2, 2))\n").0, arg);
+    // Aridade de cada função (a faixa padrão do módulo é de 1 a 3 argumentos).
+    for src in [
+        "poly(1, 2)",
+        "roots(1, 2)",
+        "polyder([1 2], [1 1])",
+        "invres(1)",
+        "invres(1, 2, 3, 4)",
+        "deconv(1)",
+        "deconv(1, 2, 3)",
+        "polyvalm(1)",
+        "residue(1, 2, 3)",
+    ] {
+        assert_eq!(erro(&format!("{src}\n")).0, arg, "{src}");
+    }
     assert_eq!(erro("residue({1}, [1 1])\n").0, "chimalab:execucao:esperavaArray");
     assert_eq!(
         erro("residue(sqrt, [1 1])\n").0,

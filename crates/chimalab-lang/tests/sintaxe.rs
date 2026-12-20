@@ -227,7 +227,13 @@ fn fstring_reposiciona_todos_os_nos() {
     fn posicoes(n: &Node, out: &mut Vec<(usize, usize)>) {
         out.push((n.line, n.col));
         match &n.expr {
-            Expr::Unary(_, a) | Expr::Transpose { expr: a, .. } | Expr::Member(a, _) => posicoes(a, out),
+            Expr::Unary(_, a)
+            | Expr::Transpose { expr: a, .. }
+            | Expr::Member(a, _)
+            | Expr::Lambda(_, a)
+            | Expr::Espalha(a) => posicoes(a, out),
+            Expr::Lista(l) => l.iter().flatten().for_each(|x| posicoes(x, out)),
+            Expr::Registro(c) => c.iter().for_each(|(_, x)| posicoes(x, out)),
             Expr::Binary(_, a, b) => {
                 posicoes(a, out);
                 posicoes(b, out);
@@ -256,7 +262,8 @@ fn fstring_reposiciona_todos_os_nos() {
             _ => {}
         }
     }
-    let inner = "-a' + (1:2:3)[f(x, y=z)] .* [p q; r] + g.h + f'{w}'";
+    let inner = "-a' + (1:2:3)[f(x, y=z)] .* [p q; r] + g.h + f'{w}' + n({u + 1, {v...}; t}) \
+                 + m({k = s - 1, j = {e}}) + (x -> x + b)(1)";
     let src = format!("f\"..........{{{inner}}}\"");
     let n = parse_expr(&src).unwrap();
     let Expr::FStr(segs) = &n.expr else { panic!() };
@@ -266,7 +273,7 @@ fn fstring_reposiciona_todos_os_nos() {
     let (mut dentro, mut sozinha) = (Vec::new(), Vec::new());
     posicoes(e, &mut dentro);
     posicoes(&parse_expr(inner).unwrap(), &mut sozinha);
-    assert!(sozinha.len() >= 20, "{}", sozinha.len());
+    assert!(sozinha.len() >= 35, "{}", sozinha.len());
     let desloc = 13; // `f"` + 10 pontos + `{`
     let esperado: Vec<(usize, usize)> = sozinha.iter().map(|&(l, c)| (l, c + desloc)).collect();
     assert_eq!(dentro, esperado);

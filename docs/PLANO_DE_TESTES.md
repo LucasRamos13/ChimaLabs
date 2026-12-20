@@ -46,10 +46,10 @@ Os casos por funcionalidade (pré-condições, entradas, procedimento, resultado
 ### 4.2 Cobertura da implementação (atual)
 | Indicador | Valor |
 |---|---|
-| Planejadas | 131 / 162 |
-| Em desenvolvimento | 17 |
-| Implementadas | 1 |
-| Testadas | 0 |
+| Planejadas | 122 / 162 |
+| Em desenvolvimento | 26 |
+| Implementadas | 0 |
+| Testadas | 1 (F045) |
 | Validadas | 0 |
 
 > Nenhuma funcionalidade está VALIDADA ainda; o estado de cada uma está na matriz e em `docs/progresso/`.

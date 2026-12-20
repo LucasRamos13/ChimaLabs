@@ -487,7 +487,7 @@ O sistema deve oferecer: Interpolação 1-D/2-D/3-D/N-D (linear, nearest, cúbic
   - CA1: interp1 spline reproduz polinômio cúbico
   - CA2: scattered interpolant com Delaunay
 
-### RF-045 — Polinômios (origem: F045, status IMPLEMENTADA)
+### RF-045 — Polinômios (origem: F045, status TESTADA)
 
 O sistema deve oferecer: Avaliação, raízes, ajuste por mínimos quadrados, convolução/deconvolução, derivação/integração, frações parciais.
 

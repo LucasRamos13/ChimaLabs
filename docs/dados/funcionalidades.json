@@ -1034,7 +1034,7 @@
    "restricoes_tecnicas": "",
    "estrategia": "",
    "servico_externo": false,
-   "status_forcado": "IMPLEMENTADA",
+   "status_forcado": "TESTADA",
    "confianca_forcada": null,
    "fase": null
   },

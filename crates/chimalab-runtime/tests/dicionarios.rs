@@ -462,3 +462,52 @@ fn exemplo_da_especificacao_executa_como_escrito() {
     }
     assert_eq!(entradas, 5);
 }
+
+/// Respostas à mutação do código de dezembro (`--in-diff`, 2026-12-20): cada caso falharia com
+/// um mutante sobrevivente da rodada.
+#[test]
+fn mutacao_dezembro_dicionarios() {
+    // `Obj::tipo` diz "um dicionário" nas mensagens; `.campo` num dicionário sugere d["campo"].
+    let (i, m) = erro("residue(dict({\"x\"}, {1}), 1)");
+    assert_eq!(i, "chimalab:execucao:esperavaArray");
+    assert!(m.contains("veio um dicionário"), "{m}");
+    let m = erro("d = dict({\"x\"}, {1})\nd.x").1;
+    assert!(m.contains("use d[\"x\"]"), "{m}");
+    // Sugestão de chave: até 2 edições em textos com mais de 4 letras, 1 nos curtos.
+    let m = erro("d = dict({\"abcde\"}, {1})\nd[\"abxye\"]").1;
+    assert!(m.contains("você quis dizer \"abcde\""), "{m}");
+    let m = erro("d = dict({\"ab\"}, {1})\nd[\"xy\"]").1;
+    assert!(!m.contains("quis dizer"), "{m}");
+    // Mensagens de aridade (faixa e número fixo) e de chave não escalar (com as dimensões).
+    let m = erro("d = dict({\"x\"}, {1})\nget(d)").1;
+    assert!(m.contains("aceita de 2 a 3 argumento"), "{m}");
+    let m = erro("d = dict({\"x\"}, {1})\nhaskey(d)").1;
+    assert!(m.contains("aceita 2 argumento"), "{m}");
+    let m = erro("d = dict({\"x\"}, {1})\nd[[1 2; 3 4]] = 3").1;
+    assert!(m.contains("veio 2×2"), "{m}");
+    // Igualdade estrutural (`PartialEq`, usada pelo hospedeiro): mesma ordem e conteúdo.
+    let a = obj("d = dict({\"x\", \"y\"}, {1, 2})", "d");
+    assert_eq!(a, obj("d = dict({\"x\", \"y\"}, {1, 2})", "d"));
+    assert_ne!(a, obj("d = dict({\"x\", \"y\"}, {1, 3})", "d"));
+    assert_ne!(a, obj("d = dict({\"y\", \"x\"}, {2, 1})", "d"), "ordem diferente");
+    assert_ne!(a, obj("d = dict({\"x\"}, {1})", "d"));
+    match (obj("d = dict({}, {})", "d"), a) {
+        (Obj::Dict(v), Obj::Dict(a)) => {
+            assert!(v.is_empty());
+            assert!(!a.is_empty());
+        }
+        o => panic!("{o:?}"),
+    }
+    // Exibição: até 20 entradas o dicionário aparece inteiro; com 21, resumido.
+    let dic = |n: usize| {
+        let ks: Vec<String> = (1..=n).map(|k| k.to_string()).collect();
+        format!("d = dict({{{}}}, {{{}}})", ks.join(", "), ks.join(", "))
+    };
+    let t = console(&dic(20));
+    assert!(
+        !t.contains('⋮') && t.contains("10 => 10") && t.contains("20 => 20"),
+        "{t}"
+    );
+    let t = console(&dic(21));
+    assert!(t.contains('⋮') && !t.contains("10 => 10"), "{t}");
+}
