@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc eac859e49cd78708d23ce203d4dbe66e1b6f7e0430ac212c716160618301cbff # shrinks to s = 31.106269125211675, q = 63.74027916659494
+cc 7ee5b1228e60af2b27aebbc16099a995f56441b274bcbbe3758fbfa2d17c2239 # shrinks to s = 57.28030472424453, k = 4919

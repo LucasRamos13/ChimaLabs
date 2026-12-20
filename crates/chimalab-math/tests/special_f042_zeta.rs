@@ -177,6 +177,25 @@ fn hurwitz_formas_fechadas() {
     close(hurwitz_zeta(3.0, 1e150), 0.5e-300, 2e-16, "ζ(3, 1e150)");
 }
 
+/// Regressão (2026-12-20, achada pelo proptest `hurwitz_recorrencia`): com s grande e poucos
+/// termos diretos, cada termo (q/(q + k))ˢ era elevado a partir da razão já arredondada, e o
+/// erro de ½ ulp da razão saía multiplicado por s: ζ(57,28; 76,86) errava 1,9e-15 relativo
+/// (~9 ulp). Referências: soma direta mais cauda de Euler-Maclaurin em mpmath a 100 dígitos
+/// (independente de `mpmath.zeta`, que erra estes casos a 60 dígitos).
+#[test]
+fn hurwitz_com_s_grande_e_poucos_termos_diretos() {
+    for (s, q, want) in [
+        (57.28030472424453, 76.859375, 1.8690807353992647e-108),
+        (119.98983140873572, 138.52574711722636, 1.8946534360586955e-257),
+    ] {
+        let got = hurwitz_zeta(s, q);
+        assert!(
+            rel(got, want) <= 4.0 * f64::EPSILON,
+            "ζ({s}, {q}) = {got:e}, esperado {want:e}"
+        );
+    }
+}
+
 #[test]
 fn hurwitz_casos_de_borda() {
     assert!(hurwitz_zeta(f64::NAN, 1.0).is_nan());

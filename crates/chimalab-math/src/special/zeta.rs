@@ -20,10 +20,16 @@ use super::gamma::{bernoulli, cospi, gamma, gammaln, psi, sinpi};
 /// `1 − s` na equação funcional) perderia dígitos.
 fn hurwitz_scaled(s: f64, sm1: f64, q: f64) -> f64 {
     let target = 10f64.max(s + 20.0);
+    // (q/(q + k))ˢ = exp(−s·ln(1 + k/q)), com k inteiro exato. Elevar a razão q/(q + k) já
+    // arredondada multiplicaria o seu erro de ½ ulp por s (~9 ulp no total com s ≈ 57); assim
+    // o erro relativo de cada termo é ~ε·s·ln(1 + k/q), e o termo vale exp(−s·ln(1 + k/q)):
+    // a contribuição ao erro da soma fica abaixo de ε/e por termo.
+    let razao = |k: f64| (-s * (k / q).ln_1p()).exp();
     let mut sum = 0.0;
+    let mut k = 0.0;
     let mut a = q;
     while a < target {
-        let term = (q / a).powf(s);
+        let term = razao(k);
         if term == 0.0 {
             // Os termos decrescem: todos os seguintes, e a correção de Euler-Maclaurin (múltiplos
             // de (q/a')ˢ ≤ termo), também são nulos em f64. Com s grande (ζ(10⁶) = 1 + 2⁻¹⁰⁶…),
@@ -31,10 +37,11 @@ fn hurwitz_scaled(s: f64, sm1: f64, q: f64) -> f64 {
             return sum;
         }
         sum += term;
-        a += 1.0;
+        k += 1.0;
+        a = q + k;
     }
     // Euler-Maclaurin a partir de a = q + N, multiplicada por qˢ.
-    let r = (q / a).powf(s);
+    let r = razao(k);
     sum += r * a / sm1 + 0.5 * r;
     // Σⱼ B₂ⱼ/(2j)!·s(s+1)…(s+2j−2)·a^(1−2j), vezes r.
     let mut rising = s;
