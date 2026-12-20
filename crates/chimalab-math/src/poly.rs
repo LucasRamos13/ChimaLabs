@@ -245,6 +245,9 @@ pub struct Residue {
 /// como polo repetido, com tolerância relativa que cresce com a multiplicidade (de 1e-5 para
 /// polos duplos a 1e-2; ver `cluster_tol`), e o grupo é representado pela média das raízes.
 pub fn residue(b: &[f64], a: &[f64]) -> Result<Residue, LinalgError> {
+    if b.iter().chain(a).any(|c| !c.is_finite()) {
+        return Err(LinalgError::NonFinite { operation: "residue" });
+    }
     let a = trim(a.to_vec());
     let b = trim(b.to_vec());
     if a == [0.0] {
@@ -254,7 +257,7 @@ pub fn residue(b: &[f64], a: &[f64]) -> Result<Residue, LinalgError> {
         });
     }
     let (direct, rem) = if b.len() >= a.len() {
-        let (q, r) = deconv(&b, &a).map_err(|_| LinalgError::NonFinite { operation: "residue" })?;
+        let (q, r) = deconv(&b, &a).expect("coeficientes finitos e líder não nulo");
         (q, r[r.len() - (a.len() - 1)..].to_vec())
     } else {
         (vec![], b.clone())

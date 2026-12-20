@@ -6,8 +6,11 @@ use chimalab_array::NdArray;
 use chimalab_lang::sintaxe::Node;
 use chimalab_math::integrate::{Spacing, cumtrapz, trapz};
 use chimalab_math::interp::{Extrap, Method1, SplineEnd, interp1};
-use chimalab_math::poly::{polyder, polyfit, polyint, polyval, polyval_complex, roots};
-use chimalab_math::signal::{ConvShape, conv, fft, ifft};
+use chimalab_math::poly::{
+    Residue, poly, polyder, polyfit, polyint, polyval, polyval_complex, polyvalm, residue, residue_inverse,
+    roots,
+};
+use chimalab_math::signal::{ConvShape, conv, deconv, fft, ifft};
 
 use crate::Value;
 use crate::avaliador::{ErroExec, Interpretador, Obj, de_runtime, erro_em};
@@ -16,7 +19,7 @@ use crate::ops::{converte_avisos, simplify};
 /// Nomes atendidos por este módulo.
 pub const NOMES: &[&str] = &[
     "polyval", "roots", "polyfit", "conv", "fft", "ifft", "interp1", "polyder", "polyint", "trapz",
-    "cumtrapz",
+    "cumtrapz", "poly", "deconv", "polyvalm", "residue", "invres",
 ];
 
 /// `true` se `nome` é deste módulo.
@@ -31,11 +34,7 @@ fn err(m: impl Into<String>, n: &Node) -> ErroExec {
 fn valor<'a>(o: &'a Obj, n: &Node) -> Result<&'a Value, ErroExec> {
     match o {
         Obj::Array(v) => Ok(v),
-        _ => Err(erro_em(
-            "chimalab:execucao:funcaoComoValor",
-            "esperava um array, veio uma função",
-            n,
-        )),
+        _ => Err(crate::avaliador::nao_e_array(o, "argumento", n)),
     }
 }
 
@@ -81,6 +80,19 @@ fn opcoes<'a>(
         .collect())
 }
 
+/// Cada par (polo, resíduo) com polo complexo tem o par conjugado (p̄, r̄) na lista.
+fn conjugados(r: &[num_complex::Complex64], p: &[num_complex::Complex64]) -> bool {
+    let perto = |a: num_complex::Complex64, b: num_complex::Complex64| {
+        (a - b).norm() <= 1e-10 * a.norm().max(b.norm()).max(1.0)
+    };
+    p.iter().zip(r).all(|(&pi, &ri)| {
+        (pi.im == 0.0 && ri.im == 0.0)
+            || p.iter()
+                .zip(r)
+                .any(|(&pj, &rj)| perto(pj, pi.conj()) && perto(rj, ri.conj()))
+    })
+}
+
 fn vetor(v: &Value) -> bool {
     v.dims().len() == 2 && (v.dims()[0] == 1 || v.dims()[1] == 1)
 }
@@ -96,7 +108,9 @@ pub fn chama(
 ) -> Result<Vec<Obj>, ErroExec> {
     let um = |v: Value| Ok(vec![Obj::Array(v)]);
     let (min, max) = match nome {
-        "roots" | "polyder" => (1, 1),
+        "roots" | "polyder" | "poly" => (1, 1),
+        "invres" => (2, 3),
+        "deconv" | "polyvalm" | "residue" => (2, 2),
         "polyint" | "trapz" | "cumtrapz" => (1, 2),
         "polyval" | "conv" => (2, 2),
         "polyfit" | "interp1" => (3, 3),
@@ -179,6 +193,109 @@ pub fn chama(
             }
             .map_err(e)?;
             um(Value::doubles(&chimalab_array::normalize_shape(&f), r))
+        }
+        "poly" => {
+            opcoes(nome, &nomeados, &[], n)?;
+            let r = valor(&pos[0], n)?;
+            if !vetor(r) && r.numel() > 0 {
+                return Err(err("`poly` recebe um vetor de raízes", n));
+            }
+            let (c, real) = poly(&r.to_complex());
+            let k = c.len();
+            match real {
+                Some(p) => um(Value::doubles(&[1, k], p)),
+                None => um(simplify(NdArray::from_shape_vec(&[1, k], c).expect("forma"))),
+            }
+        }
+        "deconv" => {
+            opcoes(nome, &nomeados, &[], n)?;
+            let b = reais(&pos[0], "o dividendo", n)?;
+            let a = reais(&pos[1], "o divisor", n)?;
+            let (q, r) = deconv(&b, &a).map_err(|e| erro_em(e.id(), e.to_string(), n))?;
+            let (kq, kr) = (q.len(), r.len());
+            Ok(vec![
+                Obj::Array(Value::doubles(&[1, kq], q)),
+                Obj::Array(Value::doubles(&[1, kr], r)),
+            ])
+        }
+        "polyvalm" => {
+            opcoes(nome, &nomeados, &[], n)?;
+            let p = reais(&pos[0], "o polinômio", n)?;
+            let x = valor(&pos[1], n)?;
+            let Value::Double(m) = x else {
+                return Err(erro_em(
+                    "chimalab:execucao:classeNaoSuportada",
+                    format!(
+                        "`polyvalm` recebe uma matriz double real, veio {}",
+                        x.class().name()
+                    ),
+                    n,
+                ));
+            };
+            if m.dims().len() > 2 {
+                return Err(err("`polyvalm` recebe uma matriz 2-D", n));
+            }
+            let y = polyvalm(&p, m).map_err(|e| erro_em(e.id(), e.to_string(), n))?;
+            um(Value::Double(y))
+        }
+        "residue" => {
+            opcoes(nome, &nomeados, &[], n)?;
+            let b = reais(&pos[0], "o numerador", n)?;
+            let a = reais(&pos[1], "o denominador", n)?;
+            let r = residue(&b, &a).map_err(|e| erro_em(e.id(), e.to_string(), n))?;
+            let k = r.poles.len();
+            let col = |v: Vec<num_complex::Complex64>| {
+                Obj::Array(simplify(NdArray::from_shape_vec(&[k, 1], v).expect("forma")))
+            };
+            let kd = r.direct.len();
+            let direto = if kd == 0 {
+                Value::doubles(&[0, 0], vec![])
+            } else {
+                Value::doubles(&[1, kd], r.direct)
+            };
+            Ok(vec![col(r.residues), col(r.poles), Obj::Array(direto)])
+        }
+        "invres" => {
+            opcoes(nome, &nomeados, &[], n)?;
+            let rv = valor(&pos[0], n)?.to_complex();
+            let pv = valor(&pos[1], n)?.to_complex();
+            if rv.len() != pv.len() {
+                return Err(err(
+                    format!("`invres` recebeu {} resíduos e {} polos", rv.len(), pv.len()),
+                    n,
+                ));
+            }
+            if rv
+                .iter()
+                .chain(&pv)
+                .any(|z| !z.re.is_finite() || !z.im.is_finite())
+            {
+                return Err(erro_em(
+                    "chimalab:linalg:valoresNaoFinitos",
+                    "`invres`: resíduos e polos precisam ser finitos",
+                    n,
+                ));
+            }
+            if !conjugados(&rv, &pv) {
+                return Err(err(
+                    "`invres` dá polinômios reais: polos complexos e seus resíduos vêm em pares conjugados",
+                    n,
+                ));
+            }
+            let direct = match pos.get(2) {
+                Some(o) => reais(o, "o termo direto", n)?,
+                None => Vec::new(),
+            };
+            let (b, a) = residue_inverse(&Residue {
+                residues: rv,
+                poles: pv,
+                direct,
+            });
+            let (kb, ka) = (b.len(), a.len());
+            Ok(vec![
+                Obj::Array(Value::doubles(&[1, kb], b)),
+                Obj::Array(Value::doubles(&[1, ka], a)),
+            ])
         }
         "roots" => {
             opcoes(nome, &nomeados, &[], n)?;

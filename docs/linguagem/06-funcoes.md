@@ -161,6 +161,11 @@ Valem para matrizes reais e complexas; resultados complexos com parte imaginári
 | `roots(p)` | raízes em coluna (zeros à esquerda ignorados); reais quando a parte imaginária some |
 | `polyfit(x, y, n)`, `p, nr = polyfit(…)` | ajuste de grau n por mínimos quadrados, em linha; `nr` é a norma do resíduo; aviso se o problema for mal condicionado |
 | `polyder(p)`, `polyint(p)`, `polyint(p, k)` | derivada e integral do polinômio (k: constante de integração, padrão 0) |
+| `poly(r)` | polinômio mônico com as raízes do vetor r, em linha; real quando as raízes complexas vêm em pares conjugados |
+| `q, s = deconv(b, a)` | divisão de polinômios: `b = conv(a, q) + s`, com `s` do tamanho de `b`; o primeiro coeficiente de `a` não pode ser zero |
+| `polyvalm(p, X)` | p avaliado na matriz quadrada X (`p[1]·Xⁿ + … + p[end]·I`), double real |
+| `r, p, k = residue(b, a)` | frações parciais de b/a: resíduos r e polos p em colunas (um polo de multiplicidade m aparece m vezes, o j-ésimo resíduo do grupo multiplica 1/(s − p)ʲ), termo direto k em linha (`[]` se grau(b) < grau(a)); polos próximos são agrupados como repetidos |
+| `b, a = invres(r, p, k)`, `invres(r, p)` | desfaz `residue`: numerador b e denominador mônico a; polos complexos e seus resíduos precisam vir em pares conjugados |
 | `trapz(y)`, `trapz(x, y)`, `cumtrapz(…)` | regra dos trapézios (acumulada) ao longo da primeira dimensão diferente de 1; x são as abscissas, ou um escalar com o espaçamento |
 | `conv(u, v)`, `conv(u, v; shape="same")`, `shape="valid"` | convolução de vetores (produto de polinômios); coluna se u for coluna |
 | `fft(x)`, `fft(x, n)`, `fft(x, n, d)`, `ifft(…)` | transformada discreta de Fourier e inversa ao longo da primeira dimensão diferente de 1 (ou d), com preenchimento ou corte em n (`[]` para o tamanho natural) |

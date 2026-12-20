@@ -297,3 +297,30 @@ fn residue_inverse_corta_lideres_desprezíveis() {
     let (b, _) = residue_inverse(&r);
     assert_eq!(b.len(), 2, "{b:?}");
 }
+
+/// Mutante `group_poles`: ordenar por `|z − p|` → `|z / p|`. Com um polo duplo e outro polo de
+/// mesmo módulo (ou um polo duplo na origem), ordenar por módulo junta os polos errados.
+#[test]
+fn residue_polo_duplo_com_outro_polo_de_mesmo_modulo() {
+    // 1/((s − 1)²(s + 1)) = −(1/4)/(s − 1) + (1/2)/(s − 1)² + (1/4)/(s + 1)
+    let r = residue(&[1.0], &[1.0, -1.0, -1.0, 1.0]).unwrap();
+    let um = c(1.0, 0.0);
+    assert!((residuo(&r, um, 1) + 0.25).norm() < 1e-7, "{r:?}");
+    assert!((residuo(&r, um, 2) - 0.5).norm() < 1e-7, "{r:?}");
+    assert!((residuo(&r, c(-1.0, 0.0), 1) - 0.25).norm() < 1e-7, "{r:?}");
+    // 1/(s²(s + 1)) = −1/s + 1/s² + 1/(s + 1)
+    let r = residue(&[1.0], &[1.0, 1.0, 0.0, 0.0]).unwrap();
+    let zero = c(0.0, 0.0);
+    assert!((residuo(&r, zero, 1) + 1.0).norm() < 1e-12, "{r:?}");
+    assert!((residuo(&r, zero, 2) - 1.0).norm() < 1e-12, "{r:?}");
+    assert!((residuo(&r, c(-1.0, 0.0), 1) - 1.0).norm() < 1e-12, "{r:?}");
+    // 1/(s(s − 1,1)²): o polo duplo sai inexato da companheira (espalhado ~√ε) e o polo nulo
+    // vem por último; ordenar por |z/p| põe o 0 entre os dois membros do grupo.
+    // = (1/1,21)/s − (1/1,21)/(s − 1,1) + (1/1,1)/(s − 1,1)²
+    let r = residue(&[1.0], &[1.0, -2.2, 1.21, 0.0]).unwrap();
+    let p = c(1.1, 0.0);
+    assert_eq!(r.poles.len(), 3);
+    assert!((residuo(&r, zero, 1) - 1.0 / 1.21).norm() < 1e-6, "{r:?}");
+    assert!((residuo(&r, p, 1) + 1.0 / 1.21).norm() < 1e-6, "{r:?}");
+    assert!((residuo(&r, p, 2) - 1.0 / 1.1).norm() < 1e-6, "{r:?}");
+}

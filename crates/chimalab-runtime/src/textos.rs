@@ -59,8 +59,8 @@ fn texto(nome: &str, o: &Obj, papel: &str, n: &Node) -> Result<Vec<char>, ErroEx
             ),
             n,
         )),
-        _ => Err(err(
-            format!("{papel} de `{nome}` precisa ser um texto, veio uma função"),
+        o => Err(err(
+            format!("{papel} de `{nome}` precisa ser um texto, veio {}", o.tipo()),
             n,
         )),
     }

@@ -48,11 +48,7 @@ fn err(m: impl Into<String>, n: &Node) -> ErroExec {
 fn valor<'a>(o: &'a Obj, n: &Node) -> Result<&'a Value, ErroExec> {
     match o {
         Obj::Array(v) => Ok(v),
-        _ => Err(erro_em(
-            "chimalab:execucao:funcaoComoValor",
-            "esperava um array, veio uma função",
-            n,
-        )),
+        _ => Err(crate::avaliador::nao_e_array(o, "argumento", n)),
     }
 }
 

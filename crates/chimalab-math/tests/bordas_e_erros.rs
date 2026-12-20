@@ -415,4 +415,30 @@ fn polinomios_bordas() {
     assert!((f.p[0] - 2.0).abs() < 1e-15);
     assert_eq!(polyder(&[]), vec![0.0]);
     assert_eq!(polyint(&[], 3.0), vec![3.0]);
+    // Regressão (2026-12-20): NaN ou Inf no numerador davam resíduos NaN sem erro; agora é o
+    // mesmo erro de `roots`, nos dois argumentos e nos dois ramos (com e sem termo direto).
+    for (b, a) in [
+        (vec![f64::NAN], vec![1.0, 2.0]),
+        (vec![1.0, f64::INFINITY, 0.0], vec![1.0, 2.0]),
+        (vec![1.0], vec![1.0, f64::NEG_INFINITY]),
+        (vec![1.0], vec![f64::NAN, 1.0]),
+    ] {
+        assert_eq!(
+            residue(&b, &a).unwrap_err().id(),
+            "chimalab:linalg:valoresNaoFinitos",
+            "{b:?} / {a:?}"
+        );
+    }
+    // Denominador constante: só termo direto, sem polos.
+    let r = residue(&[2.0, 4.0], &[2.0]).unwrap();
+    assert!(r.poles.is_empty() && r.residues.is_empty());
+    assert_eq!(r.direct, vec![1.0, 2.0]);
+    // Numerador nulo: resíduos nulos.
+    let r = residue(&[0.0], &[1.0, 3.0, 2.0]).unwrap();
+    assert!(r.residues.iter().all(|z| z.norm() == 0.0) && r.direct.is_empty());
+    // ±0 e subnormais: -0 à esquerda conta como zero; coeficiente subnormal não nulo conta.
+    assert_eq!(roots(&[-0.0, 1.0, -2.0]).unwrap().len(), 1);
+    let r = roots(&[f64::MIN_POSITIVE / 2.0, 1.0]).unwrap();
+    assert_eq!(r.len(), 1);
+    assert!(r[0].re < -1e300);
 }

@@ -148,11 +148,7 @@ pub fn chama(
     }
     let extra = pos.get(1);
     let Obj::Array(v) = &pos[0] else {
-        return Err(erro_em(
-            "chimalab:execucao:funcaoComoValor",
-            "esperava uma matriz, veio uma função",
-            n,
-        ));
+        return Err(crate::avaliador::nao_e_array(&pos[0], &format!("`{nome}`"), n));
     };
     if v.dims().len() > 2 {
         return Err(erro_em(

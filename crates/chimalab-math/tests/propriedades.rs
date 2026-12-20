@@ -185,6 +185,132 @@ proptest! {
         prop_assert!(f.p.iter().zip(&c).all(|(a, b)| (a - b).abs() < 1e-9));
     }
 
+    /// Produto de polinômios é convolução: p·q avaliado = p avaliado · q avaliado.
+    #[test]
+    fn polyval_da_convolucao(
+        a in proptest::collection::vec(-3.0f64..3.0, 1..7),
+        b in proptest::collection::vec(-3.0f64..3.0, 1..7),
+        x in -2.0f64..2.0,
+    ) {
+        let ab = conv(&a, &b, ConvShape::Full);
+        let lhs = polyval(&ab, &[x])[0];
+        let rhs = polyval(&a, &[x])[0] * polyval(&b, &[x])[0];
+        // Cota: soma dos módulos dos termos dos dois fatores.
+        let mag = |p: &[f64]| polyval(&p.iter().map(|c| c.abs()).collect::<Vec<_>>(), &[x.abs()])[0];
+        prop_assert!((lhs - rhs).abs() <= 1e-13 * (1.0 + mag(&a) * mag(&b)), "{} {}", lhs, rhs);
+    }
+
+    /// Regras do produto e do quociente: (ab)' = a'b + ab' e (a/b)' = (a'b − ab')/b², avaliadas
+    /// em pontos.
+    #[test]
+    fn derivadas_de_produto_e_quociente(
+        a in proptest::collection::vec(-3.0f64..3.0, 1..6),
+        b in proptest::collection::vec(-3.0f64..3.0, 1..6),
+        x in -2.0f64..2.0,
+    ) {
+        let v = |p: &[f64]| polyval(p, &[x])[0];
+        let (da, db) = (polyder(&a), polyder(&b));
+        let esperado = v(&da) * v(&b) + v(&a) * v(&db);
+        let tol = 1e-11 * (1.0 + esperado.abs() + v(&a).abs() * v(&b).abs() * 10.0);
+        prop_assert!((v(&polyder_product(&a, &b)) - esperado).abs() <= tol);
+        let (n, d) = polyder_quotient(&a, &b);
+        let en = v(&da) * v(&b) - v(&a) * v(&db);
+        prop_assert!((v(&n) - en).abs() <= tol);
+        prop_assert!((v(&d) - v(&b) * v(&b)).abs() <= 1e-11 * (1.0 + v(&b).powi(2) * 10.0));
+    }
+
+    /// Frações parciais contra resíduos conhecidos: monta B/A com `residue_inverse` a partir de
+    /// polos simples bem separados (reais e um par conjugado), resíduos e termo direto
+    /// aleatórios, e `residue` devolve os mesmos resíduos, polos e termo direto.
+    #[test]
+    fn residue_recupera_residuos_conhecidos(
+        inicio in -3.0f64..-1.0,
+        reais in proptest::collection::vec((0.3f64..1.0, 0.05f64..2.0, any::<bool>()), 1..4),
+        par in proptest::option::of((-2.0f64..2.0, 0.5f64..2.0, 0.05f64..2.0, -3.2f64..3.2)),
+        direto in proptest::collection::vec(-2.0f64..2.0, 0..3),
+    ) {
+        // Polos reais em passos de 0,3 a 1 (separados por construção); o par conjugado fica a
+        // pelo menos 0,5 do eixo real. Resíduos com módulo ≥ 0,05.
+        let mut poles = vec![];
+        let mut residues = vec![];
+        let mut x = inicio;
+        for &(passo, modulo, negativo) in &reais {
+            x += passo;
+            poles.push(Complex64::new(x, 0.0));
+            residues.push(Complex64::new(if negativo { -modulo } else { modulo }, 0.0));
+        }
+        if let Some((re, im, modulo, angulo)) = par {
+            let r = Complex64::from_polar(modulo, angulo);
+            poles.push(Complex64::new(re, im));
+            poles.push(Complex64::new(re, -im));
+            residues.push(r);
+            residues.push(r.conj());
+        }
+        let direct = if direto.first().is_some_and(|c| c.abs() < 0.05) { vec![] } else { direto };
+        let alvo = Residue { residues: residues.clone(), poles: poles.clone(), direct: direct.clone() };
+        let (b, a) = residue_inverse(&alvo);
+        let r = residue(&b, &a).unwrap();
+        prop_assert_eq!(r.poles.len(), poles.len());
+        for (p, res) in poles.iter().zip(&residues) {
+            let k = r.poles.iter().position(|q| (q - p).norm() < 1e-7).expect("polo encontrado");
+            prop_assert!((r.residues[k] - res).norm() < 1e-6 * (1.0 + res.norm()), "{} {} {}", p, res, r.residues[k]);
+        }
+        prop_assert_eq!(r.direct.len(), direct.len());
+        for (x, y) in r.direct.iter().zip(&direct) {
+            prop_assert!((x - y).abs() < 1e-8);
+        }
+    }
+
+    /// `roots` inverte `poly` com raízes reais e pares conjugados bem separados, e o polinômio
+    /// sai real.
+    #[test]
+    fn roots_inverte_poly_com_conjugadas(
+        inicio in -3.0f64..-1.0,
+        reais in proptest::collection::vec(0.2f64..1.0, 1..4),
+        pares in proptest::collection::vec((0.4f64..1.5, 0.2f64..2.0), 0..2),
+    ) {
+        // Raízes reais em passos de 0,2 a 1; pares conjugados a pelo menos 0,2 do eixo real,
+        // com partes reais em passos de 0,4 a 1,5 (separados entre si por construção).
+        let mut rr: Vec<Complex64> = vec![];
+        let mut x = inicio;
+        for &passo in &reais {
+            x += passo;
+            rr.push(Complex64::new(x, 0.0));
+        }
+        let mut re = -2.0;
+        for &(passo, im) in &pares {
+            re += passo;
+            rr.push(Complex64::new(re, im));
+            rr.push(Complex64::new(re, -im));
+        }
+        let (_, p) = poly(&rr);
+        let p = p.expect("raízes fechadas por conjugação dão polinômio real");
+        prop_assert_eq!(p[0], 1.0);
+        let achadas = roots(&p).unwrap();
+        prop_assert_eq!(achadas.len(), rr.len());
+        for z in &rr {
+            prop_assert!(achadas.iter().any(|w| (w - z).norm() < 1e-6), "{} em {:?}", z, achadas);
+        }
+    }
+
+    /// `polyvalm` numa matriz diagonal é `polyval` na diagonal (e zero fora dela).
+    #[test]
+    fn polyvalm_em_diagonal(
+        p in proptest::collection::vec(-3.0f64..3.0, 0..6),
+        d in proptest::collection::vec(-2.0f64..2.0, 1..5),
+    ) {
+        let n = d.len();
+        let x = Matrix::from_fn(n, n, |i, j| if i == j { d[i] } else { 0.0 });
+        let y = polyvalm(&p, &x).unwrap();
+        let esperado = polyval(&p, &d);
+        for (i, &ei) in esperado.iter().enumerate() {
+            for j in 0..n {
+                let e = if i == j { ei } else { 0.0 };
+                prop_assert!((y.get(i, j) - e).abs() <= 1e-12 * (1.0 + e.abs()));
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- especiais (F042)
 
     #[test]

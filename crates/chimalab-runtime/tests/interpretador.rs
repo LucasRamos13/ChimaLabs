@@ -2156,6 +2156,105 @@ fn estatistica_pela_linguagem() {
     }
 }
 
+/// F045 na linguagem: `poly`, `deconv`, `polyvalm`, `residue` e `invres`. Oráculos: produtos
+/// e divisões feitos à mão, Cayley-Hamilton e frações parciais conhecidas.
+#[test]
+fn polinomios_poly_deconv_residue() {
+    let v = |src: &str| vars(&format!("r = {src}\n"), &["r"]).remove(0);
+    let forma = |src: &str| {
+        let (it, r) = roda(&format!("r = {src}\n"));
+        assert!(r.erro.is_none(), "{src}: {}", r.erro.unwrap());
+        valor(&it, "r").dims().to_vec()
+    };
+    // poly: (x − 1)(x − 2) = x² − 3x + 2; raízes conjugadas dão polinômio real.
+    assert_eq!(v("poly([1 2])"), [1.0, -3.0, 2.0]);
+    assert_eq!(v("poly([1i, -1i])"), [1.0, 0.0, 1.0]);
+    assert_eq!(forma("poly([1i, -1i])"), [1, 3]);
+    assert_eq!(v("poly([])"), [1.0]);
+    assert_eq!(v("poly(roots([2 -6 4]))"), [1.0, -3.0, 2.0]);
+    let (it, r) = roda("r = poly(1i)\n");
+    assert!(r.erro.is_none());
+    assert!(
+        valor(&it, "r").is_complex(),
+        "raiz sem par: coeficientes complexos"
+    );
+    // deconv: (x³ + 2x² + 3x + 4) ÷ (x + 1) = x² + x + 2, resto 2.
+    let (it, r) = roda("q, s = deconv([1 2 3 4], [1 1])\n");
+    assert!(r.erro.is_none(), "{}", r.erro.unwrap());
+    assert_eq!(num(&it, "q"), [1.0, 1.0, 2.0]);
+    assert_eq!(num(&it, "s"), [0.0, 0.0, 0.0, 2.0]);
+    assert_eq!(v("deconv(conv([1 2], [1 -3 5]), [1 2])"), [1.0, -3.0, 5.0]);
+    assert_eq!(
+        v("deconv([1 2], [1 2 3])"),
+        [0.0],
+        "divisor de grau maior: quociente 0"
+    );
+    // polyvalm: Cayley-Hamilton com o polinômio característico de [1 2; 3 4].
+    assert_eq!(v("polyvalm([1 -5 -2], [1 2; 3 4])"), [0.0; 4]);
+    assert_eq!(v("polyvalm([2 1], [1 2; 3 4])"), [3.0, 6.0, 4.0, 9.0]);
+    assert_eq!(v("polyvalm([], [1 2; 3 4])"), [0.0; 4]);
+    // residue: (s + 3)/((s + 1)(s + 2)) = 2/(s + 1) − 1/(s + 2).
+    let (it, r) = roda("r, p, k = residue([1 3], [1 3 2])\n");
+    assert!(r.erro.is_none(), "{}", r.erro.unwrap());
+    let mut pares: Vec<(f64, f64)> = num(&it, "p").into_iter().zip(num(&it, "r")).collect();
+    pares.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!((pares[0].0 + 2.0).abs() < 1e-12 && (pares[0].1 + 1.0).abs() < 1e-12);
+    assert!((pares[1].0 + 1.0).abs() < 1e-12 && (pares[1].1 - 2.0).abs() < 1e-12);
+    assert_eq!(valor(&it, "k").dims(), [0, 0]);
+    assert_eq!(valor(&it, "r").dims(), [2, 1]);
+    // Com termo direto e polos complexos: (s³ + 1)/(s² + 1) = s + (−s + 1)/(s² + 1).
+    let (it, r) = roda("r, p, k = residue([1 0 0 1], [1 0 1])\n");
+    assert!(r.erro.is_none());
+    assert!(valor(&it, "p").is_complex());
+    assert_eq!(num(&it, "k"), [1.0, 0.0]);
+    // invres desfaz residue.
+    let (it, r) = roda("r, p, k = residue([2 -1 4], [1 2 5 0])\nb, a = invres(r, p, k)\n");
+    assert!(r.erro.is_none(), "{}", r.erro.unwrap());
+    let b = num(&it, "b");
+    let a = num(&it, "a");
+    assert_eq!(a.len(), 4);
+    for (x, y) in b.iter().zip([2.0, -1.0, 4.0]) {
+        assert!((x - y).abs() < 1e-9, "{b:?}");
+    }
+    for (x, y) in a.iter().zip([1.0, 2.0, 5.0, 0.0]) {
+        assert!((x - y).abs() < 1e-12, "{a:?}");
+    }
+    assert_eq!(v("invres([2; -1], [-1; -2])").len(), 2, "sem termo direto");
+    // Erros.
+    let arg = "chimalab:execucao:argumentos";
+    assert_eq!(erro("poly([1 2; 3 4])\n").0, arg);
+    assert_eq!(
+        erro("deconv([1 2], [0 1])\n").0,
+        "chimalab:signal:argumentoInvalido"
+    );
+    assert_eq!(
+        erro("polyvalm([1 2], [1 2 3])\n").0,
+        "chimalab:linalg:matrizNaoQuadrada"
+    );
+    assert_eq!(
+        erro("polyvalm([1 2], int8(1))\n").0,
+        "chimalab:execucao:classeNaoSuportada"
+    );
+    assert_eq!(erro("residue([1], [0])\n").0, "chimalab:linalg:argumentoInvalido");
+    assert_eq!(
+        erro("residue([NaN], [1 1])\n").0,
+        "chimalab:linalg:valoresNaoFinitos"
+    );
+    assert_eq!(erro("invres([1 2], [1])\n").0, arg);
+    assert_eq!(erro("invres(1, 1i)\n").0, arg, "polo sem o conjugado");
+    assert_eq!(
+        erro("invres([1; 2], [1i; -1i])\n").0,
+        arg,
+        "resíduos não conjugados"
+    );
+    assert_eq!(erro("invres(NaN, 1)\n").0, "chimalab:linalg:valoresNaoFinitos");
+    assert_eq!(erro("residue({1}, [1 1])\n").0, "chimalab:execucao:esperavaArray");
+    assert_eq!(
+        erro("residue(sqrt, [1 1])\n").0,
+        "chimalab:execucao:funcaoComoValor"
+    );
+}
+
 /// Polinômios (F045), FFT e convolução (F046), interpolação 1-D (F044) pela linguagem.
 #[test]
 fn polinomios_fft_e_interpolacao() {
