@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 216d74d46aada130b93c147042fc13368b9c05f4154af2d0f5b712463fb6cff5 # shrinks to a = [], b = []
+cc b8c0ef0e165ec7d28e78880e6d3937621927ffe8b28c2771516a57d48d19e0aa # shrinks to a = [[0, 0, 0]], b = [[0, 0, 0]], estavel_ = false

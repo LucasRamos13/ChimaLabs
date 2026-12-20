@@ -58,6 +58,11 @@ Todas mantêm a classe do valor (inteiros, lógicos e caracteres continuam como 
 
 Comparação exata entre classes (`ismember(int8(3), [1 2 3])` é verdadeiro; um `int64` sem representação exata em `double` não é igual a nenhum `double`). Linha para vetor linha; coluna para o resto (nas operações binárias, coluna só se as duas entradas forem colunas).
 
+Opções, em textos depois dos dados, em qualquer ordem:
+- `"stable"`: em `unique`, `union`, `intersect` e `setdiff`, o resultado segue a ordem da primeira ocorrência (em `a`, ou em `[a b]` na união) em vez da ordem crescente. `"sorted"` é o padrão e pode ser escrito.
+- `"rows"`: cada linha de uma matriz 2-D é um elemento. As linhas saem em ordem lexicográfica, numa matriz com as mesmas colunas, e `i`, `j` e os resultados de `ismember` são colunas. Uma linha com NaN nunca é igual a outra. `[]` vale como nenhuma linha. Os dois operandos precisam ter o mesmo número de colunas.
+- Exemplos: `unique([3 1 3 2], "stable")` dá `[3 1 2]`; `unique([1 2; 1 2; 0 9], "rows")` dá `[0 9; 1 2]`; `tf, loc = ismember(A, B, "rows")` diz quais linhas de A estão em B e onde.
+
 ## 6.3.3 Bits
 | Função | Resultado |
 |---|---|

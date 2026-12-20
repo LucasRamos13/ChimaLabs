@@ -866,6 +866,145 @@ fn distintos(v: &Value, nome: &str, n: &Node) -> Result<(Vec<usize>, Vec<usize>)
     Ok((primeiros, grupo))
 }
 
+/// Opções de texto das funções de conjunto: ordem (`"sorted"`, o padrão, ou `"stable"`, a da
+/// primeira ocorrência) e `"rows"` (cada linha de uma matriz é um elemento).
+#[derive(Clone, Copy, Default)]
+struct OpConjunto {
+    estavel: bool,
+    linhas: bool,
+}
+
+fn opcoes_conjunto(nome: &str, extras: &[Obj], n: &Node) -> Result<OpConjunto, ErroExec> {
+    let mut op = OpConjunto::default();
+    let (mut ordem, mut linhas) = (false, false);
+    let aceitas = if nome == "ismember" {
+        "só aceita a opção \"rows\""
+    } else {
+        "aceita as opções \"stable\", \"sorted\" e \"rows\""
+    };
+    for o in extras {
+        let t = texto(o, &format!("a opção de `{nome}`"), n)?;
+        let repetida = match t.as_str() {
+            "stable" | "sorted" if nome != "ismember" => {
+                op.estavel = t == "stable";
+                std::mem::replace(&mut ordem, true)
+            }
+            "rows" => {
+                op.linhas = true;
+                std::mem::replace(&mut linhas, true)
+            }
+            _ => {
+                return Err(err(
+                    "chimalab:execucao:argumentos",
+                    format!("`{nome}` {aceitas}, veio \"{t}\""),
+                    n,
+                ));
+            }
+        };
+        if repetida {
+            return Err(err(
+                "chimalab:execucao:argumentos",
+                format!("`{nome}`: a opção \"{t}\" conflita com outra já dada"),
+                n,
+            ));
+        }
+    }
+    Ok(op)
+}
+
+/// Reordena os grupos de [`distintos`] pela primeira ocorrência (opção `"stable"`).
+fn estabiliza(primeiros: Vec<usize>, grupo: Vec<usize>) -> (Vec<usize>, Vec<usize>) {
+    let mut ordem: Vec<usize> = (0..primeiros.len()).collect();
+    ordem.sort_by_key(|&g| primeiros[g]);
+    let mut novo = vec![0usize; primeiros.len()];
+    for (k, &g) in ordem.iter().enumerate() {
+        novo[g] = k;
+    }
+    (
+        ordem.iter().map(|&g| primeiros[g]).collect(),
+        grupo.into_iter().map(|g| novo[g]).collect(),
+    )
+}
+
+/// Linhas e colunas de uma matriz para a opção `"rows"` (só 2-D).
+fn forma_linhas(v: &Value, nome: &str, n: &Node) -> Result<(usize, usize), ErroExec> {
+    match v.dims() {
+        [l, c] => Ok((*l, *c)),
+        d => Err(err(
+            "chimalab:execucao:argumentos",
+            format!(
+                "`{nome}` com \"rows\" recebe matrizes 2-D, veio {}",
+                exibicao::tamanho(d)
+            ),
+            n,
+        )),
+    }
+}
+
+/// Chave de cada linha (`None` se a linha tem NaN: nunca igual a outra).
+fn chaves_linhas(v: &Value, nome: &str, n: &Node) -> Result<Vec<Option<Vec<i128>>>, ErroExec> {
+    let (nl, nc) = forma_linhas(v, nome, n)?;
+    let k = chaves_de(v, nome, n)?;
+    Ok((0..nl)
+        .map(|r| (0..nc).map(|c| k[r + c * nl]).collect::<Option<Vec<i128>>>())
+        .collect())
+}
+
+/// [`distintos`] com linhas no lugar de elementos: ordem lexicográfica (NaN depois de tudo,
+/// −0 igual a 0), estável, e cada linha com NaN é um grupo próprio.
+fn distintos_linhas(v: &Value, nome: &str, n: &Node) -> Result<(Vec<usize>, Vec<usize>), ErroExec> {
+    let (nl, nc) = forma_linhas(v, nome, n)?;
+    let chaves = chaves_linhas(v, nome, n)?;
+    let valores = match v {
+        Value::Int(i) => Chaves::Inteira(i.to_i128()),
+        outro => Chaves::Real(outro.to_f64s().map_err(|e| de_runtime(e, n))?),
+    };
+    let compara = |a: usize, b: usize| {
+        for c in 0..nc {
+            let (i, j) = (a + c * nl, b + c * nl);
+            let o = match &valores {
+                Chaves::Inteira(x) => x[i].cmp(&x[j]),
+                Chaves::Real(x) => match (x[i].is_nan(), x[j].is_nan()) {
+                    (true, true) => std::cmp::Ordering::Equal,
+                    (true, false) => std::cmp::Ordering::Greater,
+                    (false, true) => std::cmp::Ordering::Less,
+                    _ => x[i].partial_cmp(&x[j]).expect("sem NaN"),
+                },
+            };
+            if o.is_ne() {
+                return o;
+            }
+        }
+        std::cmp::Ordering::Equal
+    };
+    let mut ordem: Vec<usize> = (0..nl).collect();
+    ordem.sort_by(|&a, &b| compara(a, b));
+    let mut primeiros = Vec::new();
+    let mut grupo = vec![0usize; nl];
+    for (p, &e) in ordem.iter().enumerate() {
+        let novo = p == 0 || chaves[e].is_none() || chaves[e] != chaves[ordem[p - 1]];
+        if novo {
+            primeiros.push(e);
+        }
+        grupo[e] = primeiros.len() - 1;
+    }
+    Ok((primeiros, grupo))
+}
+
+/// As linhas `linhas` (base 0) de `v`, nessa ordem, numa matriz k×colunas.
+fn seleciona_linhas(v: &Value, linhas: &[usize], n: &Node) -> Result<Value, ErroExec> {
+    let (nl, nc) = (v.dims()[0], v.dims()[1]);
+    let pos: Vec<usize> = (0..nc)
+        .flat_map(|c| linhas.iter().map(move |&r| r + c * nl))
+        .collect();
+    seleciona(v, pos, &[linhas.len(), nc], n)
+}
+
+/// Coluna de índices base 1.
+fn coluna_de_indices(ix: &[usize]) -> Value {
+    Value::doubles(&[ix.len(), 1], ix.iter().map(|&p| (p + 1) as f64).collect())
+}
+
 /// Forma do resultado de uma operação de conjunto: linha se a entrada é vetor linha.
 fn forma_conjunto(linha: bool, k: usize) -> [usize; 2] {
     if linha { [1, k] } else { [k, 1] }
@@ -1189,9 +1328,25 @@ pub fn chama(
             Ok(Vec::new())
         }
         "unique" => {
-            conta(nome, &pos, 1, 1, n)?;
+            conta(nome, &pos, 1, 3, n)?;
             let v = arr(&pos[0], n)?;
+            let op = opcoes_conjunto(nome, &pos[1..], n)?;
+            if op.linhas {
+                let (p, g) = distintos_linhas(v, nome, n)?;
+                let (p, g) = if op.estavel { estabiliza(p, g) } else { (p, g) };
+                let u = seleciona_linhas(v, &p, n)?;
+                return Ok(vec![
+                    Obj::Array(u),
+                    Obj::Array(coluna_de_indices(&p)),
+                    Obj::Array(coluna_de_indices(&g)),
+                ]);
+            }
             let (primeiros, grupo) = distintos(v, nome, n)?;
+            let (primeiros, grupo) = if op.estavel {
+                estabiliza(primeiros, grupo)
+            } else {
+                (primeiros, grupo)
+            };
             let linha = v.dims() == [1, v.numel()] && v.numel() > 0;
             let k = primeiros.len();
             let u = seleciona(v, primeiros.clone(), &forma_conjunto(linha, k), n)?;
@@ -1206,8 +1361,39 @@ pub fn chama(
             Ok(vec![Obj::Array(u), Obj::Array(i), Obj::Array(j)])
         }
         "ismember" => {
-            conta(nome, &pos, 2, 2, n)?;
+            conta(nome, &pos, 2, 3, n)?;
             let (a, s) = (arr(&pos[0], n)?, arr(&pos[1], n)?);
+            if opcoes_conjunto(nome, &pos[2..], n)?.linhas {
+                let (na, ca) = forma_linhas(a, nome, n)?;
+                let (_, cs) = forma_linhas(s, nome, n)?;
+                if ca != cs && s.numel() > 0 {
+                    return Err(err(
+                        "chimalab:runtime:dimensoesIncompativeis",
+                        format!("`ismember` com \"rows\": {ca} e {cs} colunas"),
+                        n,
+                    ));
+                }
+                let mut primeiro = std::collections::HashMap::new();
+                for (k, c) in chaves_linhas(s, nome, n)?.into_iter().enumerate() {
+                    if let Some(c) = c {
+                        primeiro.entry(c).or_insert(k + 1);
+                    }
+                }
+                let achado: Vec<usize> = chaves_linhas(a, nome, n)?
+                    .into_iter()
+                    .map(|c| c.and_then(|c| primeiro.get(&c).copied()).unwrap_or(0))
+                    .collect();
+                return Ok(vec![
+                    Obj::Array(Value::Logical(
+                        NdArray::from_shape_vec(&[na, 1], achado.iter().map(|&k| k > 0).collect())
+                            .expect("forma"),
+                    )),
+                    Obj::Array(Value::doubles(
+                        &[na, 1],
+                        achado.iter().map(|&k| k as f64).collect(),
+                    )),
+                ]);
+            }
             let (ca, cs) = (chaves_de(a, nome, n)?, chaves_de(s, nome, n)?);
             let mut primeiro = std::collections::HashMap::new();
             for (k, c) in cs.iter().enumerate() {
@@ -1231,8 +1417,58 @@ pub fn chama(
             ])
         }
         "union" | "intersect" | "setdiff" => {
-            conta(nome, &pos, 2, 2, n)?;
+            conta(nome, &pos, 2, 4, n)?;
             let (a, b) = (arr(&pos[0], n)?, arr(&pos[1], n)?);
+            let op = opcoes_conjunto(nome, &pos[2..], n)?;
+            if op.linhas {
+                // `[]` vale como nenhuma linha, com as colunas do outro operando.
+                let vazio = |v: &Value| v.dims() == [0, 0];
+                let (_, nca) = forma_linhas(a, nome, n)?;
+                let (_, ncb) = forma_linhas(b, nome, n)?;
+                let nc = if vazio(a) { ncb } else { nca };
+                let (a, b) = (
+                    if vazio(a) {
+                        remodela(a.clone(), &[0, nc])
+                    } else {
+                        a.clone()
+                    },
+                    if vazio(b) {
+                        remodela(b.clone(), &[0, nc])
+                    } else {
+                        b.clone()
+                    },
+                );
+                if a.dims()[1] != b.dims()[1] {
+                    return Err(err(
+                        "chimalab:runtime:dimensoesIncompativeis",
+                        format!("`{nome}` com \"rows\": {} e {} colunas", a.dims()[1], b.dims()[1]),
+                        n,
+                    ));
+                }
+                let junto = crate::vertcat(&[a.clone(), b.clone()]).map_err(|e| de_runtime(e, n))?;
+                let (base, p) = if nome == "union" {
+                    let (p, g) = distintos_linhas(&junto, nome, n)?;
+                    let p = if op.estavel { estabiliza(p, g).0 } else { p };
+                    (junto, p)
+                } else {
+                    let base = a.cast(junto.class()).map_err(|e| de_runtime(e, n))?;
+                    let (p, g) = distintos_linhas(&base, nome, n)?;
+                    let p = if op.estavel { estabiliza(p, g).0 } else { p };
+                    let em_b: std::collections::HashSet<Vec<i128>> =
+                        chaves_linhas(&b, nome, n)?.into_iter().flatten().collect();
+                    let ca = chaves_linhas(&base, nome, n)?;
+                    let quer = nome == "intersect";
+                    let p = p
+                        .into_iter()
+                        .filter(|&k| match &ca[k] {
+                            Some(c) => em_b.contains(c) == quer,
+                            None => !quer,
+                        })
+                        .collect::<Vec<_>>();
+                    (base, p)
+                };
+                return um(seleciona_linhas(&base, &p, n)?);
+            }
             let coluna = |v: &Value| v.dims().len() == 2 && v.dims()[1] == 1 && v.numel() > 0;
             let linha = !(coluna(a) && (coluna(b) || b.numel() == 0));
             let ra = remodela(a.clone(), &[1, a.numel()]);
@@ -1240,12 +1476,14 @@ pub fn chama(
             let junto = crate::horzcat(&[ra.clone(), rb.clone()]).map_err(|e| de_runtime(e, n))?;
             let (base, primeiros) = match nome {
                 "union" => {
-                    let (p, _) = distintos(&junto, nome, n)?;
+                    let (p, g) = distintos(&junto, nome, n)?;
+                    let p = if op.estavel { estabiliza(p, g).0 } else { p };
                     (junto, p)
                 }
                 _ => {
                     // Distintos de a, filtrados pela presença (intersect) ou ausência (setdiff) em b.
-                    let (p, _) = distintos(&ra, nome, n)?;
+                    let (p, g) = distintos(&ra, nome, n)?;
+                    let p = if op.estavel { estabiliza(p, g).0 } else { p };
                     let (ca, cb) = (chaves_de(&ra, nome, n)?, chaves_de(&rb, nome, n)?);
                     let em_b: std::collections::HashSet<i128> = cb.into_iter().flatten().collect();
                     let quer = nome == "intersect";
