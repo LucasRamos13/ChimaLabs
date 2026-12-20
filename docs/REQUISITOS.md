@@ -310,7 +310,7 @@ O sistema deve oferecer: Execução acelerada de código interpretado (compilaç
   - CA1: Laço escalar de 1e7 iterações < 5x de C equivalente (meta)
   - CA2: Resultados idênticos entre JIT e interpretador em toda a suíte
 
-### RF-020 — Operações de conjuntos, ordenação, busca e bits (origem: F020, status EM DESENVOLVIMENTO)
+### RF-020 — Operações de conjuntos, ordenação, busca e bits (origem: F020, status IMPLEMENTADA)
 
 O sistema deve oferecer: sort/sortrows/unique/union/intersect/setdiff/ismember/find/any/all/cumsum/bitand/bitor/bitshift etc.
 

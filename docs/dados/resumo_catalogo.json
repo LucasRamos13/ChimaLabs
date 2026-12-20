@@ -1,9 +1,10 @@
 {
  "total": 162,
  "por_status": {
-  "EM DESENVOLVIMENTO": 26,
+  "EM DESENVOLVIMENTO": 25,
   "PLANEJADA": 122,
   "INVESTIGADA PARCIALMENTE": 12,
+  "IMPLEMENTADA": 1,
   "TESTADA": 1,
   "NÃO VERIFICÁVEL": 1
  },

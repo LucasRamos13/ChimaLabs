@@ -47,8 +47,8 @@ Os casos por funcionalidade (pré-condições, entradas, procedimento, resultado
 | Indicador | Valor |
 |---|---|
 | Planejadas | 122 / 162 |
-| Em desenvolvimento | 26 |
-| Implementadas | 0 |
+| Em desenvolvimento | 25 |
+| Implementadas | 1 (F020) |
 | Testadas | 1 (F045) |
 | Validadas | 0 |
 
